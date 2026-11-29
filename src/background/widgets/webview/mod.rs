@@ -162,6 +162,12 @@ pub fn unregister_app_bar(webview: &tauri::WebviewWindow) -> Result<()> {
     imp::unregister_app_bar(webview)
 }
 
+/// Installs the resume listener that re-applies the app bars; call it once, when the first app bar
+/// gets registered.
+pub fn watch_for_lost_app_bars() {
+    imp::watch_for_lost_app_bars()
+}
+
 /// Makes the webview render 1 CSS px = 1 physical px (`devicePixelRatio` = 1) on every monitor.
 pub fn lock_rasterization_scale_to_one(webview: &tauri::WebviewWindow) -> Result<()> {
     imp::lock_rasterization_scale_to_one(webview)

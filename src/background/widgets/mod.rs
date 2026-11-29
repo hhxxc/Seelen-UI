@@ -335,6 +335,7 @@ impl crate::tauri_handlers::Handlers {
         let label = WidgetWebviewLabel::try_from_raw(webview.label())?;
         log::info!(target: &label.decoded, "Registering as Shell Bar");
 
+        webview::watch_for_lost_app_bars();
         webview::register_app_bar(&webview, &rect, edge)
     }
 

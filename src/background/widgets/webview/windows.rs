@@ -11,7 +11,10 @@ use windows::Win32::{
     Graphics::Gdi::{
         RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow,
     },
-    UI::WindowsAndMessaging::{GW_HWNDNEXT, GetTopWindow, GetWindow, SWP_ASYNCWINDOWPOS},
+    UI::WindowsAndMessaging::{
+        GW_HWNDNEXT, GetTopWindow, GetWindow, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
+        SWP_ASYNCWINDOWPOS, WM_POWERBROADCAST,
+    },
 };
 
 use crate::{
@@ -22,14 +25,26 @@ use crate::{
         window::Window,
     },
     utils::lock_free::TracedMutex,
-    windows_api::WindowsApi,
+    windows_api::{WindowsApi, event_window::subscribe_to_background_window},
 };
 
 const WINUI_WINDOW_CLASS: &str = "WinUIDesktopWin32WindowClass";
 
-/// Windows already registered as app bars (`ABM_NEW`), to avoid registering them twice.
-static REGISTERED_BARS: LazyLock<TracedMutex<Vec<isize>>> =
+/// Windows already registered as app bars (`ABM_NEW`), with the area each one reserved.
+///
+/// The rect and edge are kept because a resume from sleep (or an explorer restart) makes the shell
+/// forget every app bar while the window keeps drawing: re-registering needs the original area, and
+/// the "already registered" shortcut in `register_app_bar` would otherwise skip `ABM_NEW` and leave
+/// the reserved edge lost for good.
+static REGISTERED_BARS: LazyLock<TracedMutex<Vec<RegisteredAppBar>>> =
     LazyLock::new(|| TracedMutex::new(Vec::new()));
+
+#[derive(Clone)]
+struct RegisteredAppBar {
+    hwnd: isize,
+    rect: Rect,
+    edge: AppBarEdge,
+}
 
 /// Workaround for microsoft/microsoft-ui-xaml#9990 (Seelen UI #2020).
 ///
@@ -136,15 +151,25 @@ pub fn register_app_bar(
 ) -> Result<()> {
     let app_bar = AppBarData::from_handle(hwnd(webview)?)
         .with_rect(to_win32_rect(rect))
-        .with_edge(to_native_edge(edge));
+        .with_edge(to_native_edge(edge.clone()));
 
     let addr = app_bar.hwnd().0 as isize;
     let mut registered = REGISTERED_BARS.lock();
-    if !registered.contains(&addr) {
-        if !app_bar.register() {
-            return Err("Failed to register App Bar".into());
+    match registered.iter_mut().find(|bar| bar.hwnd == addr) {
+        Some(bar) => {
+            bar.rect = rect.clone();
+            bar.edge = edge;
         }
-        registered.push(addr);
+        None => {
+            if !app_bar.register() {
+                return Err("Failed to register App Bar".into());
+            }
+            registered.push(RegisteredAppBar {
+                hwnd: addr,
+                rect: rect.clone(),
+                edge,
+            });
+        }
     }
     app_bar.set_pos();
     Ok(())
@@ -155,8 +180,55 @@ pub fn unregister_app_bar(webview: &tauri::WebviewWindow) -> Result<()> {
     let addr = app_bar.hwnd().0 as isize;
     let mut registered = REGISTERED_BARS.lock();
     app_bar.remove();
-    registered.retain(|x| *x != addr);
+    registered.retain(|bar| bar.hwnd != addr);
     Ok(())
+}
+
+/// Re-registers every app bar the shell forgot, using the area each one reserved last time.
+///
+/// Resuming from sleep (or an explorer restart) drops the app bar registrations while the windows
+/// keep drawing, so maximized windows end up underneath the toolbar with their caption buttons out
+/// of reach. `ABM_NEW` + `ABM_SETPOS` puts the reservation back.
+pub fn reapply_app_bars() {
+    let bars: Vec<RegisteredAppBar> = REGISTERED_BARS.lock().clone();
+    for bar in bars {
+        let app_bar = AppBarData::from_handle(HWND(bar.hwnd as *mut _))
+            .with_rect(to_win32_rect(&bar.rect))
+            .with_edge(to_native_edge(bar.edge));
+
+        if app_bar.register() {
+            app_bar.set_pos();
+            log::info!("App bar re-registered after the shell forgot it");
+        } else {
+            log::error!("Failed to re-register an App Bar");
+        }
+    }
+}
+
+/// Listens for the power broadcast that reports a resume and re-applies the app bars, because the
+/// shell forgets them across a sleep. The subscription is installed once, on the first app bar
+/// registration.
+pub fn watch_for_lost_app_bars() {
+    static WATCH: LazyLock<()> = LazyLock::new(|| {
+        subscribe_to_background_window(|msg, w_param, _| {
+            let is_resume = msg == WM_POWERBROADCAST
+                && matches!(
+                    w_param as u32,
+                    PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND
+                );
+
+            if is_resume {
+                reapply_app_bars();
+                // The first attempt can land before the shell finished its own resume work.
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    reapply_app_bars();
+                });
+            }
+            Ok(())
+        });
+    });
+    LazyLock::force(&WATCH);
 }
 
 /// Makes the webview render 1 CSS px = 1 physical px (`devicePixelRatio` = 1) on every monitor.
