@@ -36,6 +36,14 @@ subscribe(SeelenEvent.GlobalMouseMove, ({ payload: [x, y] }) => {
 export async function refreshMousePos(): Promise<void> {
   try {
     const [x, y] = await invoke(SeelenCommand.GetMousePosition);
+    // Writing an identical position would still replace the object and wake every consumer of
+    // `mousePos` (the autohide effect among them) on each poll tick, so only write on a change.
+    if (mousePos.isInitialized()) {
+      const current = mousePos.value;
+      if (current.x === x && current.y === y) {
+        return;
+      }
+    }
     mousePos.value = { x, y };
   } catch {
     // IPC still unavailable: the next tick retries.
