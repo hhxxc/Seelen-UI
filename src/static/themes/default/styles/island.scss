@@ -1,6 +1,14 @@
 // Dynamic island: a pill at the top of the screen that shows what is playing.
 // The webview is sized to this element by the widget, so everything here is the window.
 
+// the widget window is transparent, only the pill is drawn
+html,
+body,
+#root {
+  margin: 0;
+  background: transparent;
+}
+
 .island {
   --island-height: 34px;
 
