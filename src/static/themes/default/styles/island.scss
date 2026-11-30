@@ -1,4 +1,4 @@
-// Dynamic island: a pill at the top of the screen that shows incoming notifications.
+// Dynamic island: a pill at the top of the screen that announces incoming notifications.
 // The webview is sized to this element by the widget, so everything here is the window.
 
 // the widget window is transparent, only the pill is drawn
@@ -10,48 +10,23 @@ body,
 }
 
 .island {
-  --island-height: 34px;
-
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-s);
   box-sizing: border-box;
   position: relative;
   width: max-content;
-  height: var(--island-height);
-  padding: 0 14px;
+  height: 58px;
+  padding: 0 10px 0 12px;
 
   background-color: var(--slu-std-bg-light-color);
-  box-shadow: var(--shadow-s);
-  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-m);
+  border-radius: var(--radius-m);
 
   color: var(--slu-std-fg-color);
   user-select: none;
   overflow: hidden;
-  cursor: default;
-
-  transition: height 0.2s ease, padding 0.2s ease, border-radius 0.2s ease;
-
-  &:hover {
-    box-shadow: var(--shadow-m);
-  }
-
-  &.island-notification {
-    --island-height: 58px;
-
-    gap: var(--spacing-s);
-    padding: 0 10px 0 12px;
-    border-radius: var(--radius-m);
-    cursor: pointer;
-  }
-}
-
-.island-clock {
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--slu-std-fg-secondary-color);
-  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
 
 .island-app-icon {

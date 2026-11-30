@@ -60,21 +60,6 @@ export const islandMonitor = {
   },
 };
 
-export const islandCursor = {
-  get value() {
-    return _cursor;
-  },
-};
-
-/** last rect the window was placed at (physical), used to know if the cursor is on the pill */
-let _rect = $state.raw<{ left: number; top: number; right: number; bottom: number } | null>(null);
-
-export const islandRect = {
-  get value() {
-    return _rect;
-  },
-};
-
 /**
  * Height the toolbar reserves at the top (the dock does the same to compute its work area), so
  * the pill sits below it instead of on top of it. 0 when there is no toolbar at the top.
@@ -106,13 +91,10 @@ export async function placeIsland(cssWidth: number, cssHeight: number): Promise<
   const left = Math.round(centerX - width / 2);
   const top = Math.round(monitor.rect.top + toolbarHeight(monitor) + GAP_PX * scale);
 
-  const rect = {
+  await Widget.self.setPosition({
     left,
     top,
     right: left + width,
     bottom: top + height,
-  };
-  _rect = rect;
-
-  await Widget.self.setPosition(rect);
+  });
 }
