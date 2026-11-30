@@ -1,0 +1,149 @@
+// Dynamic island: a pill at the top of the screen that shows what is playing.
+// The webview is sized to this element by the widget, so everything here is the window.
+
+.island {
+  --island-height: 34px;
+
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  box-sizing: border-box;
+  position: relative;
+  width: max-content;
+  height: var(--island-height);
+  padding: 0 14px;
+
+  background-color: var(--slu-std-bg-light-color);
+  box-shadow: var(--shadow-s);
+  border-radius: var(--radius-full);
+
+  color: var(--slu-std-fg-color);
+  user-select: none;
+  overflow: hidden;
+
+  transition: height 0.2s ease, padding 0.2s ease, border-radius 0.2s ease;
+
+  &:hover {
+    box-shadow: var(--shadow-m);
+  }
+
+  &.island-media {
+    --island-height: 56px;
+
+    gap: var(--spacing-s);
+    padding: 0 12px;
+    border-radius: var(--radius-m);
+  }
+}
+
+.island-clock {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--slu-std-fg-secondary-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.island-cover {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: var(--radius-s);
+  object-fit: cover;
+
+  &.island-cover-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--slu-std-bg-dark-color);
+    color: var(--slu-std-fg-muted-color);
+    font-size: 1.1rem;
+  }
+}
+
+.island-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  max-width: 220px;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.island-title {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.island-subtitle {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.6875rem;
+  color: var(--slu-std-fg-muted-color);
+}
+
+.island-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.island-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+
+  border: none;
+  border-radius: var(--radius-full);
+  background-color: transparent;
+  color: var(--slu-std-fg-secondary-color);
+  font-size: 0.875rem;
+  cursor: pointer;
+
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background-color: var(--slu-std-ui-hover-overlay);
+    color: var(--slu-std-fg-color);
+  }
+
+  &:active {
+    background-color: var(--slu-std-ui-pressed-overlay);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--slu-std-ui-color);
+  }
+}
+
+.island-progress {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 5px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background-color: var(--slu-std-ui-hover-overlay);
+
+  &::after {
+    content: "";
+    display: block;
+    width: var(--island-progress, 0%);
+    height: 100%;
+    border-radius: inherit;
+    background-color: var(--slu-std-ui-color);
+    transition: width 0.4s linear;
+  }
+}
