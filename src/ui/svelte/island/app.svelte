@@ -1,17 +1,17 @@
 <script lang="ts">
   import { invoke, SeelenCommand, SeelenEvent, subscribe, Widget } from "@seelen-ui/lib";
   import type { UserAppWindow } from "@seelen-ui/lib/types";
-  import Icon from "libs/ui/svelte/components/Icon/Icon.svelte";
-  import { currentPlayer, next, playbackProgress, previous, togglePlayPause } from "./state/media.svelte.ts";
+  import FileIcon from "libs/ui/svelte/components/Icon/FileIcon.svelte";
+  import { activate, activeNotification, dismissActiveNotification, summarize } from "./state/notifications.svelte.ts";
   import { islandCursor, islandMonitor, islandRect, placeIsland } from "./state/geometry.svelte.ts";
 
   /** padding around the pill that still counts as "the cursor is on it" (physical pixels) */
   const HOVER_PADDING = 12;
-  /** how long the pill stays after the cursor left or the playback stopped */
+  /** how long the pill stays after the cursor left */
   const HIDE_DELAY_MS = 600;
 
-  const player = $derived(currentPlayer.value);
-  const progress = $derived(`${(playbackProgress.value * 100).toFixed(1)}%`);
+  const notification = $derived(activeNotification.value);
+  const summary = $derived(notification ? summarize(notification) : null);
 
   let pill = $state<HTMLDivElement | null>(null);
   let clock = $state("");
@@ -19,9 +19,8 @@
 
   /** a fullscreen window (video, game) should not have a pill on top of it */
   const isFullscreen = $derived(windows.some((w) => w.isFullscreen && !w.isIconic));
-  const isPlaying = $derived(!!player?.playing);
 
-  /** the pill only shows while the cursor is on it: an idle pill would just be another taskbar */
+  /** the island only exists on demand: an idle pill would just be another taskbar */
   const isHovered = $derived.by(() => {
     const rect = islandRect.value;
     if (!rect) {
@@ -72,9 +71,9 @@
     return () => observer.disconnect();
   });
 
-  // show while something plays or while the cursor is on the pill, hide otherwise
+  // show for a notification or while the cursor is on the pill, hide otherwise
   $effect(() => {
-    const wanted = !isFullscreen && (isPlaying || isHovered);
+    const wanted = !isFullscreen && (!!notification || isHovered);
 
     if (hideTimer) {
       clearTimeout(hideTimer);
@@ -109,34 +108,46 @@
 </script>
 
 {#if visible}
-  <div class="island" class:island-media={!!player} bind:this={pill}>
-    {#if player}
-      {#if player.thumbnail}
-        <img class="island-cover" src={player.thumbnail} alt="" />
-      {:else}
-        <div class="island-cover island-cover-empty">
-          <Icon name="BiMusic" />
-        </div>
-      {/if}
+  <div
+    class="island"
+    class:island-notification={!!notification}
+    bind:this={pill}
+    role="button"
+    tabindex="0"
+    onclick={() => notification && void activate(notification)}
+    onkeydown={(e) => {
+      if (notification && (e.key === "Enter" || e.key === " ")) {
+        void activate(notification);
+      }
+    }}
+  >
+    {#if notification && summary}
+      <div class="island-app-icon">
+        {#if summary.logo}
+          <img src={summary.logo} alt="" />
+        {:else}
+          <FileIcon umid={notification.appUmid} />
+        {/if}
+      </div>
 
       <div class="island-text">
-        <div class="island-title">{player.title || "—"}</div>
-        <div class="island-subtitle">{player.author}</div>
+        <div class="island-app-name">{notification.appName}</div>
+        <div class="island-title">{summary.title}</div>
+        {#if summary.body}
+          <div class="island-subtitle">{summary.body}</div>
+        {/if}
       </div>
 
-      <div class="island-controls">
-        <button class="island-button" title="Previous" onclick={() => void previous()}>
-          <Icon name="BiSkipPrevious" />
-        </button>
-        <button class="island-button" title="Play/Pause" onclick={() => void togglePlayPause()}>
-          <Icon name={player.playing ? "BiPause" : "BiPlay"} />
-        </button>
-        <button class="island-button" title="Next" onclick={() => void next()}>
-          <Icon name="BiSkipNext" />
-        </button>
-      </div>
-
-      <div class="island-progress" style:--island-progress={progress}></div>
+      <button
+        class="island-close"
+        title="Dismiss"
+        onclick={(e) => {
+          e.stopPropagation();
+          dismissActiveNotification();
+        }}
+      >
+        ×
+      </button>
     {:else}
       <span class="island-clock">{clock}</span>
     {/if}

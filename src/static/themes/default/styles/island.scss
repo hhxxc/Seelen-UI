@@ -1,4 +1,4 @@
-// Dynamic island: a pill at the top of the screen that shows what is playing.
+// Dynamic island: a pill at the top of the screen that shows incoming notifications.
 // The webview is sized to this element by the widget, so everything here is the window.
 
 // the widget window is transparent, only the pill is drawn
@@ -28,6 +28,7 @@ body,
   color: var(--slu-std-fg-color);
   user-select: none;
   overflow: hidden;
+  cursor: default;
 
   transition: height 0.2s ease, padding 0.2s ease, border-radius 0.2s ease;
 
@@ -35,12 +36,13 @@ body,
     box-shadow: var(--shadow-m);
   }
 
-  &.island-media {
-    --island-height: 56px;
+  &.island-notification {
+    --island-height: 58px;
 
     gap: var(--spacing-s);
-    padding: 0 12px;
+    padding: 0 10px 0 12px;
     border-radius: var(--radius-m);
+    cursor: pointer;
   }
 }
 
@@ -52,20 +54,21 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-.island-cover {
-  width: 40px;
-  height: 40px;
+.island-app-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
   border-radius: var(--radius-s);
-  object-fit: cover;
+  color: var(--slu-std-fg-muted-color);
 
-  &.island-cover-empty {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background-color: var(--slu-std-bg-dark-color);
-    color: var(--slu-std-fg-muted-color);
-    font-size: 1.1rem;
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
   }
 }
 
@@ -74,9 +77,23 @@ body,
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  max-width: 220px;
+  gap: 1px;
   min-width: 0;
+  max-width: 300px;
   line-height: 1.2;
+  text-align: left;
+}
+
+.island-app-name {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--slu-std-fg-muted-color);
 }
 
 .island-title {
@@ -97,26 +114,22 @@ body,
   color: var(--slu-std-fg-muted-color);
 }
 
-.island-controls {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-
-.island-button {
+.island-close {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  flex: none;
+  width: 20px;
+  height: 20px;
   padding: 0;
+  margin-left: 2px;
 
   border: none;
   border-radius: var(--radius-full);
   background-color: transparent;
-  color: var(--slu-std-fg-secondary-color);
+  color: var(--slu-std-fg-muted-color);
   font-size: 0.875rem;
+  line-height: 1;
   cursor: pointer;
 
   transition: background-color 0.15s ease, color 0.15s ease;
@@ -126,32 +139,7 @@ body,
     color: var(--slu-std-fg-color);
   }
 
-  &:active {
-    background-color: var(--slu-std-ui-pressed-overlay);
-  }
-
   &:focus-visible {
     outline: 2px solid var(--slu-std-ui-color);
-  }
-}
-
-.island-progress {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 5px;
-  height: 2px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background-color: var(--slu-std-ui-hover-overlay);
-
-  &::after {
-    content: "";
-    display: block;
-    width: var(--island-progress, 0%);
-    height: 100%;
-    border-radius: inherit;
-    background-color: var(--slu-std-ui-color);
-    transition: width 0.4s linear;
   }
 }
