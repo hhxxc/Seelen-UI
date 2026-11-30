@@ -3,7 +3,12 @@
   import type { UserAppWindow } from "@seelen-ui/lib/types";
   import Icon from "libs/ui/svelte/components/Icon/Icon.svelte";
   import { currentPlayer, next, playbackProgress, previous, togglePlayPause } from "./state/media.svelte.ts";
-  import { islandMonitor, placeIsland } from "./state/geometry.svelte.ts";
+  import { islandCursor, islandMonitor, islandRect, placeIsland } from "./state/geometry.svelte.ts";
+
+  /** padding around the pill that still counts as "the cursor is on it" (physical pixels) */
+  const HOVER_PADDING = 12;
+  /** how long the pill stays after the cursor left or the playback stopped */
+  const HIDE_DELAY_MS = 600;
 
   const player = $derived(currentPlayer.value);
   const progress = $derived(`${(playbackProgress.value * 100).toFixed(1)}%`);
@@ -14,6 +19,21 @@
 
   /** a fullscreen window (video, game) should not have a pill on top of it */
   const isFullscreen = $derived(windows.some((w) => w.isFullscreen && !w.isIconic));
+  const isPlaying = $derived(!!player?.playing);
+
+  /** the pill only shows while the cursor is on it: an idle pill would just be another taskbar */
+  const isHovered = $derived.by(() => {
+    const rect = islandRect.value;
+    if (!rect) {
+      return false;
+    }
+    const { x, y } = islandCursor.value;
+    return x >= rect.left - HOVER_PADDING && x <= rect.right + HOVER_PADDING &&
+      y >= rect.top - HOVER_PADDING && y <= rect.bottom + HOVER_PADDING;
+  });
+
+  let visible = $state(false);
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
   function updateClock() {
     const now = new Date();
@@ -52,11 +72,31 @@
     return () => observer.disconnect();
   });
 
+  // show while something plays or while the cursor is on the pill, hide otherwise
   $effect(() => {
-    if (isFullscreen) {
-      Widget.self.hide();
-    } else {
+    const wanted = !isFullscreen && (isPlaying || isHovered);
+
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+
+    if (wanted) {
+      visible = true;
+      return;
+    }
+
+    hideTimer = setTimeout(() => {
+      hideTimer = null;
+      visible = false;
+    }, HIDE_DELAY_MS);
+  });
+
+  $effect(() => {
+    if (visible) {
       Widget.self.show();
+    } else {
+      Widget.self.hide();
     }
   });
 
@@ -68,7 +108,7 @@
   });
 </script>
 
-{#if !isFullscreen}
+{#if visible}
   <div class="island" class:island-media={!!player} bind:this={pill}>
     {#if player}
       {#if player.thumbnail}

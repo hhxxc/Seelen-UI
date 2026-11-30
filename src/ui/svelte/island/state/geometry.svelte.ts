@@ -16,6 +16,23 @@ subscribe(SeelenEvent.GlobalMouseMove, ({ payload: [x, y] }) => {
   _cursor = { x, y };
 });
 
+/**
+ * The reveal depends on `GlobalMouseMove`, which can stop being delivered while the webview is
+ * hidden, so the position is also re-read over IPC. Writing an identical value would wake every
+ * consumer for nothing, hence the comparison.
+ */
+const CURSOR_POLL_MS = 400;
+setInterval(async () => {
+  try {
+    const [x, y] = await invoke(SeelenCommand.GetMousePosition);
+    if (_cursor.x !== x || _cursor.y !== y) {
+      _cursor = { x, y };
+    }
+  } catch {
+    // IPC unavailable, the next tick retries
+  }
+}, CURSOR_POLL_MS);
+
 _monitors = await invoke(SeelenCommand.SystemGetMonitors);
 {
   const [x, y] = await invoke(SeelenCommand.GetMousePosition);
@@ -40,6 +57,21 @@ const _monitor = $derived(
 export const islandMonitor = {
   get value() {
     return _monitor;
+  },
+};
+
+export const islandCursor = {
+  get value() {
+    return _cursor;
+  },
+};
+
+/** last rect the window was placed at (physical), used to know if the cursor is on the pill */
+let _rect = $state.raw<{ left: number; top: number; right: number; bottom: number } | null>(null);
+
+export const islandRect = {
+  get value() {
+    return _rect;
   },
 };
 
@@ -74,10 +106,13 @@ export async function placeIsland(cssWidth: number, cssHeight: number): Promise<
   const left = Math.round(centerX - width / 2);
   const top = Math.round(monitor.rect.top + toolbarHeight(monitor) + GAP_PX * scale);
 
-  await Widget.self.setPosition({
+  const rect = {
     left,
     top,
     right: left + width,
     bottom: top + height,
-  });
+  };
+  _rect = rect;
+
+  await Widget.self.setPosition(rect);
 }

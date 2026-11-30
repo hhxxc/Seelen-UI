@@ -367,7 +367,15 @@ Function PageLeaveReinstall
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
-      StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
+      ; PATCH (local fork): the install dir can contain spaces
+      ; ($LOCALAPPDATA\Seelen\Seelen UI), and an unquoted `_?=` value starts the uninstaller
+      ; with a truncated path, which made every silent upgrade fail with `ExecWait` errors.
+      ${StrLoc} $5 "$4" " " ">"
+      ${If} $5 == ""
+        StrCpy $R1 "$R1 _?=$4"
+      ${Else}
+        StrCpy $R1 '$R1 _?="$4"'
+      ${EndIf}
       ExecWait '$R1' $0
     ${EndIf}
 
