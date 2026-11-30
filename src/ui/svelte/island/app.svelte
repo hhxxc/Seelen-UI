@@ -49,32 +49,28 @@
     return () => observer.disconnect();
   });
 
-  $effect(() => {
-    if (visible) {
-      Widget.self.show();
-    } else {
-      Widget.self.hide();
-    }
-  });
-
+  // Note: the window is never hidden with `Widget.self.hide()`. WebView2 suspends the renderer of
+  // a hidden window, and the island then misses every following notification event. The window is
+  // kept alive and shrunk to a pixel instead, the same trick the dock uses with CSS transforms.
   $effect(() => {
     void Widget.self.ready();
   });
 </script>
 
-{#if visible && notification && summary}
-  <div
-    class="island"
-    bind:this={pill}
-    role="button"
-    tabindex="0"
-    onclick={() => void activate(notification)}
-    onkeydown={(e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        void activate(notification);
-      }
-    }}
-  >
+<div
+  class="island"
+  class:island-hidden={!visible}
+  bind:this={pill}
+  role="button"
+  tabindex={visible ? 0 : -1}
+  onclick={() => visible && notification && void activate(notification)}
+  onkeydown={(e) => {
+    if (visible && notification && (e.key === "Enter" || e.key === " ")) {
+      void activate(notification);
+    }
+  }}
+>
+  {#if visible && notification && summary}
     <div class="island-app-icon">
       {#if summary.logo}
         <img src={summary.logo} alt="" />
@@ -101,5 +97,5 @@
     >
       ×
     </button>
-  </div>
-{/if}
+  {/if}
+</div>

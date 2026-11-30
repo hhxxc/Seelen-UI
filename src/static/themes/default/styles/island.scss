@@ -27,6 +27,17 @@ body,
   user-select: none;
   overflow: hidden;
   cursor: pointer;
+
+  // no notification: the window is kept alive (a hidden webview gets suspended and stops receiving
+  // events) but shrunk to nothing, so it takes no space and swallows no clicks
+  &.island-hidden {
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    gap: 0;
+    box-shadow: none;
+    background-color: transparent;
+  }
 }
 
 .island-app-icon {
