@@ -28,3 +28,11 @@
 - 改 JS 必须重新 `npx tauri build --ci --no-sign`（svelte 打进 exe），约 25–30 分钟；只改主题 scss/静态资源不用重编。
 - 编译前先 `cmd //c "rd /s /q dist"`，否则 production 构建的清理步骤会被 safe-delete 垫片拦住。
 - NSIS 静默安装在本机不可用，走手工替换 + 重算 `SHA256SUMS`（详见 `2026-11-30.md`）。
+
+## 格式化/校验
+
+- `npx dprint check` 曾报 `Version 0.26.0 not found for package @dprint/json`：**不是网络/代理问题**，
+  是 npm 默认走 `registry.npmmirror.com` 而镜像滞后（只到 0.25.2）。已把 3 个 `@dprint/*` 官方插件改成
+  `https://plugins.dprint.dev/*.wasm`，社区插件（malva/markup/yaml）保持 `npm:`。详见 `2026-12-01.md`。
+- 不要试图用 `dprint.json` 的 `npmRegistry` 或 `.npmrc` 的 `@dprint:registry` 修——dprint 0.65 都不认。
+- `.workbuddy/**` 已在 dprint excludes 里，memory 日志不参与 markdown 重排。
