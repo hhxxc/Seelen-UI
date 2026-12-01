@@ -20,8 +20,8 @@
 4. 对应运行窗口的 `process.path`
 5. 兜底 = 应用名首字母徽标（`.island-app-badge`），**不是** MissingIcon
 
-**已知残留风险**：`packIcon` 非空时用的是 `<FileIcon>`，它的内部实现仍可能在"有条目但取不到 src"时画 MissingIcon。
-下次动这块时改成直接渲染 `packIcon` 的 src + `onerror` 降级到徽标，彻底堵死。
+**已知残留风险**：无。2026-12-01 起不再用 `<FileIcon>`（它在"有条目但取不到 src"时会画 MissingIcon），
+改成 `SluIconRenderer`（保留 mask 和方形判定）+ `new Image()` 预探 src，加载失败同样降级到徽标。
 
 ## 构建/安装（本机）
 
