@@ -4,30 +4,27 @@
   import SluIconRenderer from "libs/ui/svelte/components/Icon/SluIconRenderer.svelte";
   import { iconPackManager, type IconState } from "libs/ui/svelte/components/Icon/common.svelte.ts";
   import { prefersDarkColorScheme } from "libs/ui/svelte/runes/DarkMode.svelte.ts";
-  import {
-    activate,
-    activeNotification,
-    dismissActiveNotification,
-    executableFromUmid,
-    summarize,
-  } from "./state/notifications.svelte.ts";
+  import { activeAnnouncement, dismissActiveNotification, executableFromUmid } from "./state/notifications.svelte.ts";
   import { islandMonitor, placeIsland, refreshCursor, settingsVersion } from "./state/geometry.svelte.ts";
   import { t } from "./i18n/index.ts";
 
-  const notification = $derived(activeNotification.value);
-  const summary = $derived(notification ? summarize(notification) : null);
+  const announcement = $derived(activeAnnouncement.value);
 
   let pill = $state<HTMLDivElement | null>(null);
   let windows = $state.raw<UserAppWindow[]>([]);
 
   /**
-   * Executable behind the notification: the AUMID embeds it on most apps, otherwise the running
-   * window of that app (if any) tells us, and the icon pack resolves icons by file name.
+   * Executable behind the announcement: the window it came from knows it, the AUMID embeds it on
+   * most apps, otherwise the running window of that app tells us, and the icon pack resolves icons
+   * by file name.
    */
   const appPath = $derived.by(() => {
-    const current = notification;
+    const current = announcement;
     if (!current) {
       return null;
+    }
+    if (current.exePath) {
+      return current.exePath;
     }
     const fromUmid = executableFromUmid(current.appUmid);
     if (fromUmid) {
@@ -41,11 +38,11 @@
   /** the icon the theme/icon pack has for this app, null while unknown */
   const packIcon = $derived.by(() => {
     iconPackManager._version;
-    if (!notification) {
+    if (!announcement) {
       return null;
     }
     return iconPackManager.value.getIcon({
-      umid: notification.appUmid,
+      umid: announcement.appUmid ?? undefined,
       path: appPath ?? undefined,
     }) ?? null;
   });
@@ -68,7 +65,7 @@
   });
 
   /** first letter of the app name, the last resort instead of the "missing icon" placeholder */
-  const badge = $derived.by(() => ([...(notification?.appName.trim() ?? "")][0] ?? "?").toUpperCase());
+  const badge = $derived.by(() => ([...(announcement?.appName.trim() ?? "")][0] ?? "?").toUpperCase());
 
   let logoFailed = $state(false);
   let iconFailed = $state(false);
@@ -82,7 +79,7 @@
   );
 
   /** the island exists only while there is something to announce */
-  const visible = $derived(!!notification && !isFullscreen);
+  const visible = $derived(!!announcement && !isFullscreen);
 
   async function fit(): Promise<void> {
     const element = pill;
@@ -128,12 +125,15 @@
     void Widget.self.ready();
   });
 
-  // ask for the app icon as soon as a notification arrives, the component that renders it is not
+  // ask for the app icon as soon as something is announced, the component that renders it is not
   // always mounted (the badge is shown until the pack knows the app)
   $effect(() => {
-    const current = notification;
+    const current = announcement;
     if (current) {
-      IconPackManager.requestIconExtraction({ umid: current.appUmid, path: appPath ?? undefined });
+      IconPackManager.requestIconExtraction({
+        umid: current.appUmid ?? undefined,
+        path: appPath ?? undefined,
+      });
       // the cursor tells which monitor to pop up on, read it before the pill is measured
       void refreshCursor().then(() => fit());
     }
@@ -166,44 +166,47 @@
   bind:this={pill}
   role="button"
   tabindex={visible ? 0 : -1}
-  onclick={() => visible && notification && void activate(notification)}
+  onclick={() => visible && announcement && void announcement.open()}
   onkeydown={(e) => {
-    if (visible && notification && (e.key === "Enter" || e.key === " ")) {
-      void activate(notification);
+    if (visible && announcement && (e.key === "Enter" || e.key === " ")) {
+      void announcement.open();
     }
   }}
 >
-  {#if visible && notification && summary}
-    <div class="island-content">
-      <div class="island-app-icon">
-        {#if summary.logo && !logoFailed}
-          <img src={summary.logo} alt="" onerror={() => (logoFailed = true)} />
-        {:else if iconState && !iconFailed}
-          <SluIconRenderer state={iconState} />
-        {:else}
-          <span class="island-app-badge">{badge}</span>
-        {/if}
-      </div>
+  {#if visible && announcement}
+    <!-- keyed so a second announcement replays the entrance instead of mutating the current card -->
+    {#key announcement.id}
+      <div class="island-content">
+        <div class="island-app-icon">
+          {#if announcement.logo && !logoFailed}
+            <img src={announcement.logo} alt="" onerror={() => (logoFailed = true)} />
+          {:else if iconState && !iconFailed}
+            <SluIconRenderer state={iconState} />
+          {:else}
+            <span class="island-app-badge">{badge}</span>
+          {/if}
+        </div>
 
-      <div class="island-text">
-        <div class="island-app-name">{notification.appName}</div>
-        <div class="island-title">{summary.title}</div>
-        {#if summary.body}
-          <div class="island-subtitle">{summary.body}</div>
-        {/if}
-      </div>
+        <div class="island-text">
+          <div class="island-app-name">{announcement.appName}</div>
+          <div class="island-title">{announcement.title}</div>
+          {#if announcement.body}
+            <div class="island-subtitle">{announcement.body}</div>
+          {/if}
+        </div>
 
-      <button
-        class="island-close"
-        title={$t("dismiss")}
-        aria-label={$t("dismiss")}
-        onclick={(e) => {
-          e.stopPropagation();
-          dismissActiveNotification();
-        }}
-      >
-        ×
-      </button>
-    </div>
+        <button
+          class="island-close"
+          title={$t("dismiss")}
+          aria-label={$t("dismiss")}
+          onclick={(e) => {
+            e.stopPropagation();
+            dismissActiveNotification();
+          }}
+        >
+          ×
+        </button>
+      </div>
+    {/key}
   {/if}
 </div>

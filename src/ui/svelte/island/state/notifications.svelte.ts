@@ -1,10 +1,36 @@
 import { invoke, SeelenCommand, SeelenEvent, subscribe } from "@seelen-ui/lib";
-import type { AppNotification, ToastBindingChild } from "@seelen-ui/lib/types";
+import type { AppNotification, ToastBindingChild, UserAppWindow, WindowAttention } from "@seelen-ui/lib/types";
+import { get } from "svelte/store";
+import { t } from "../i18n/index.ts";
+import { type AnnouncingWindow, pickAttentionCandidate } from "./attention.ts";
 
-/** how long a notification stays on the island */
+/** how long an announcement stays on the island */
 const HOLD_MS = 6_000;
 
-let _active = $state.raw<AppNotification | null>(null);
+/**
+ * What the island shows, whatever produced it.
+ *
+ * Windows notifications are the good case, they carry a title, a body and a logo. Apps that draw
+ * their own popup and only ask for attention through `FlashWindowEx` (WeChat does exactly this)
+ * never reach the action center, so they are announced from the window instead.
+ */
+export interface IslandAnnouncement {
+  /** changes with every announcement, the card replays its entrance animation when it does */
+  id: string;
+  appName: string;
+  /** AUMID of the app, null when only the process behind the window is known */
+  appUmid: string | null;
+  /** executable hint for the icon pack, which looks icons up by file name */
+  exePath: string | null;
+  title: string;
+  body: string;
+  /** a web image sent by the toast, null when the app icon should be used */
+  logo: string | null;
+  /** brings the app that asked for the announcement to the front and dismisses the card */
+  open: () => Promise<void>;
+}
+
+let _active = $state.raw<IslandAnnouncement | null>(null);
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 /**
@@ -14,8 +40,8 @@ let timer: ReturnType<typeof setTimeout> | null = null;
  */
 let known = new Set<number>();
 
-function show(notification: AppNotification): void {
-  _active = notification;
+function show(next: IslandAnnouncement): void {
+  _active = next;
   if (timer) {
     clearTimeout(timer);
   }
@@ -33,29 +59,11 @@ export function dismissActiveNotification(): void {
   _active = null;
 }
 
-export const activeNotification = {
+export const activeAnnouncement = {
   get value() {
     return _active;
   },
 };
-
-subscribe(SeelenEvent.Notifications, ({ payload }) => {
-  const fresh = payload.filter((n) => !known.has(n.id));
-  known = new Set(payload.map((n) => n.id));
-  if (fresh.length === 0) {
-    return;
-  }
-  // several can arrive at once (a batch of messages), show the newest
-  show(fresh.reduce((newest, n) => (n.date > newest.date ? n : newest)));
-});
-
-await invoke(SeelenCommand.GetNotifications).then((list) => {
-  // everything already in the action center is old news; merged instead of replaced so a payload
-  // that lands while this call is in flight does not resurrect an already announced notification
-  for (const notification of list) {
-    known.add(notification.id);
-  }
-});
 
 export interface NotificationSummary {
   title: string;
@@ -100,7 +108,7 @@ export function executableFromUmid(umid: string | null): string | null {
 }
 
 /** Flattens the Windows toast payload into the two lines the island can show. */
-export function summarize(notification: AppNotification): NotificationSummary {
+function summarize(notification: AppNotification): NotificationSummary {
   const texts: string[] = [];
   collectTexts(notification.content.visual.binding.$value, texts);
 
@@ -138,3 +146,93 @@ export async function activate(notification: AppNotification): Promise<void> {
     dismissActiveNotification();
   }
 }
+
+function fromToast(notification: AppNotification): IslandAnnouncement {
+  const summary = summarize(notification);
+  return {
+    id: `toast:${notification.id}`,
+    appName: notification.appName,
+    appUmid: notification.appUmid,
+    exePath: executableFromUmid(notification.appUmid),
+    title: summary.title,
+    body: summary.body,
+    logo: summary.logo,
+    open: () => activate(notification),
+  };
+}
+
+function fromWindow(window: AnnouncingWindow): IslandAnnouncement {
+  const title = window.title.trim();
+  return {
+    id: `window:${window.id}:${Date.now()}`,
+    appName: window.appName,
+    appUmid: window.umid,
+    exePath: window.process.path ?? null,
+    // the window title is the app name for single window apps like WeChat, repeating it as the
+    // title would only waste the second line
+    title: title && title !== window.appName ? title : get(t)("newMessage"),
+    body: "",
+    logo: null,
+    open: async () => {
+      try {
+        // a window asking for attention is never the focused one, so this only restores it
+        await invoke(SeelenCommand.WegToggleWindowState, { id: window.id, wasFocused: false });
+      } catch (error) {
+        console.error("Failed to focus the announced window:", error);
+      } finally {
+        dismissActiveNotification();
+      }
+    },
+  };
+}
+
+subscribe(SeelenEvent.Notifications, ({ payload }) => {
+  const fresh = payload.filter((n) => !known.has(n.id));
+  known = new Set(payload.map((n) => n.id));
+  if (fresh.length === 0) {
+    return;
+  }
+  // several can arrive at once (a batch of messages), show the newest
+  show(fromToast(fresh.reduce((newest, n) => (n.date > newest.date ? n : newest))));
+});
+
+await invoke(SeelenCommand.GetNotifications).then((list) => {
+  // everything already in the action center is old news; merged instead of replaced so a payload
+  // that lands while this call is in flight does not resurrect an already announced notification
+  for (const notification of list) {
+    known.add(notification.id);
+  }
+});
+
+/** focus assist suppresses toasts at the shell level, so the window fallback must honour it too */
+let focusAssist = false;
+
+subscribe(SeelenEvent.FocusAssistChanged, ({ payload }) => {
+  focusAssist = payload;
+});
+
+void invoke(SeelenCommand.GetFocusAssist)
+  .then((value) => {
+    focusAssist = value;
+  })
+  .catch(() => {
+    // the system module is unavailable, announcing is better than staying silent
+  });
+
+/** last attention state seen per window, so only the transition into attention is announced */
+const lastAttention = new Map<string, WindowAttention>();
+
+function announceAttention(windows: UserAppWindow[], announce: boolean): void {
+  // a toast for the same app carries more than a window ever will, do not talk over it
+  const candidate = pickAttentionCandidate(lastAttention, windows, _active?.appName ?? null);
+  if (announce && candidate && !focusAssist) {
+    show(fromWindow(candidate));
+  }
+}
+
+subscribe(SeelenEvent.UserAppWindowsChanged, ({ payload }) => {
+  announceAttention(payload, true);
+});
+
+// the windows open at startup may already be asking for attention, that request is old news
+void invoke(SeelenCommand.GetUserAppWindows).then((list) => announceAttention(list, false));
