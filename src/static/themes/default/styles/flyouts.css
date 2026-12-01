@@ -1,3 +1,9 @@
+/*
+ * Flyouts (volume, brightness, media player, workspace, paused shortcuts) are one capsule bar that
+ * borrows the island's surface: same background, same shadow, same muted micro-labels. The window is
+ * sized to the bar (min-content), so everything here is the window.
+ */
+
 body,
 #root {
   width: min-content;
@@ -7,109 +13,212 @@ body,
 }
 
 .flyout {
-  border-radius: var(--radius-m);
-  padding: var(--spacing-xs);
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 18rem;
+  height: 44px;
+  padding: 0 var(--spacing-s);
+  /* room for the shadow inside the transparent window (the documented exception to the spacing scale) */
   margin: 10px;
+
+  border-radius: var(--radius-m);
+  background-color: var(--slu-std-bg-light-color);
   box-shadow: var(--shadow-m);
-  background-color: var(--slu-std-bg-color);
 
-  .workspace,
-  .volume,
-  .brightness,
-  .player,
-  .shortcuts-state {
-    height: 1.5rem;
-    width: 16rem;
-    overflow: hidden;
+  color: var(--slu-std-fg-color);
+  font-size: 1rem;
+  overflow: hidden;
+}
 
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--spacing-xs);
+/* the reveal mirrors the island's: it replays on its own every time the bar comes back */
+@keyframes flyout-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
   }
 
-  .flyout-value-label {
-    font-size: 0.8rem;
-    width: 2.5em;
-    text-align: right;
-    flex-shrink: 0;
-  }
-
-  .workspace-name,
-  .shortcuts-state-label {
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .player {
-    .player-thumbnail-container {
-      overflow: hidden;
-      border-radius: 50%;
-      width: 1.5rem;
-      height: 1.5rem;
-
-      .player {
-        height: 100%;
-        width: 100%;
-        object-fit: cover;
-      }
-    }
-
-    .player-info {
-      flex: 1;
-      overflow: hidden;
-
-      .player-title,
-      .player-author {
-        font-size: 0.8rem;
-        line-height: 1em;
-
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .player-title {
-        font-weight: 600;
-      }
-
-      .player-timeline {
-        display: none;
-      }
-    }
-
-    .player-controls {
-      display: flex;
-      align-items: center;
-      gap: var(--spacing-xs);
-    }
-
-    /* other themes could display it, but by default it's unused */
-    .player-progress {
-      display: none;
-    }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
-.flyout[data-placement="right"],
-.flyout[data-placement="left"] {
-  .workspace,
-  .volume,
-  .brightness,
-  .player {
-    height: 16rem;
-    width: 1.5rem;
+.flyout[data-showing="true"] {
+  animation: flyout-enter 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flyout[data-showing="true"] {
+    animation: none;
+  }
+}
+
+/* one row per flyout type: [status icon] [content] [value] */
+.volume,
+.brightness,
+.workspace,
+.player,
+.shortcuts-state {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+
+  .slu-icon {
+    flex: none;
+    font-size: 1.25rem;
+    color: var(--slu-std-fg-secondary-color);
+  }
+}
+
+.volume > .slu-icon {
+  /* the speaker doubles as the mute toggle */
+  padding: 4px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--slu-std-fg-color);
+  }
+}
+
+.volume input[type="range"],
+.brightness input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.flyout-value-label {
+  flex: none;
+  width: 2.75em;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.workspace,
+.shortcuts-state {
+  justify-content: center;
+}
+
+.workspace-name,
+.shortcuts-state-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.player {
+  .player-thumbnail-container {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    overflow: hidden;
+    border-radius: var(--radius-s);
+    background-color: var(--slu-std-bg-dark-color);
+
+    .player-thumbnail {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  .player-info {
+    display: flex;
     flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    gap: 1px;
+    line-height: 1.2;
+
+    .player-title,
+    .player-author {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-size: 0.75rem;
+    }
+
+    .player-title {
+      font-weight: 600;
+    }
+
+    .player-author {
+      font-size: 0.6875rem;
+      color: var(--slu-std-fg-muted-color);
+    }
+
+    .player-timeline {
+      display: none;
+    }
   }
 
   .player-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2xs);
+    flex: none;
+  }
+
+  /* other themes could display it, but by default it's unused */
+  .player-progress {
+    display: none;
+  }
+}
+
+/* the media bar carries cover art, two lines of text and three buttons, so it grows a little */
+.flyout:has(> .player) {
+  width: 20rem;
+}
+
+/* left/right placements rotate the same capsule into a vertical one */
+.flyout[data-placement="left"],
+.flyout[data-placement="right"] {
+  flex-direction: column;
+  width: 44px;
+  height: 18rem;
+  padding: var(--spacing-s) 0;
+
+  .volume,
+  .brightness,
+  .workspace,
+  .player,
+  .shortcuts-state {
     flex-direction: column;
+    height: 100%;
+  }
+
+  /* the flat skin forces `height: 100%` on vertical sliders, which would swallow the icon and label */
+  .volume input[type="range"][data-skin="flat"],
+  .brightness input[type="range"][data-skin="flat"] {
+    flex: 1;
+    height: auto;
+    min-height: 0;
   }
 
   .flyout-value-label {
+    width: auto;
     text-align: center;
+  }
+
+  .player {
+    .player-info {
+      flex: 1;
+      justify-content: center;
+    }
+
+    .player-controls {
+      flex-direction: column;
+    }
   }
 }
 
@@ -127,6 +236,16 @@ body,
     writing-mode: sideways-lr;
     text-orientation: sideways;
   }
+}
+
+/*
+ * The notification card keeps its own multi-line layout: it is wider and taller than the capsule, so
+ * the bar grows back to its content for it instead of clipping the card.
+ */
+.flyout:has(> .notification):not([data-placement="left"], [data-placement="right"]) {
+  width: max-content;
+  height: auto;
+  padding: var(--spacing-xs);
 }
 
 .notification {
