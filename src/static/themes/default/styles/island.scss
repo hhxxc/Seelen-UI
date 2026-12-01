@@ -56,6 +56,12 @@ body,
     height: 100%;
     object-fit: contain;
   }
+
+  // the icon renderer wraps the image in a figure
+  figure {
+    width: 100%;
+    height: 100%;
+  }
 }
 
 // fallback when the app icon is unknown: a neutral letter instead of a broken icon

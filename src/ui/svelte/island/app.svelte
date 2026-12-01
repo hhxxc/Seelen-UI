@@ -1,8 +1,9 @@
 <script lang="ts">
   import { IconPackManager, invoke, SeelenCommand, SeelenEvent, subscribe, Widget } from "@seelen-ui/lib";
   import type { UserAppWindow } from "@seelen-ui/lib/types";
-  import FileIcon from "libs/ui/svelte/components/Icon/FileIcon.svelte";
-  import { iconPackManager } from "libs/ui/svelte/components/Icon/common.svelte.ts";
+  import SluIconRenderer from "libs/ui/svelte/components/Icon/SluIconRenderer.svelte";
+  import { iconPackManager, type IconState } from "libs/ui/svelte/components/Icon/common.svelte.ts";
+  import { prefersDarkColorScheme } from "libs/ui/svelte/runes/DarkMode.svelte.ts";
   import {
     activate,
     activeNotification,
@@ -48,10 +49,28 @@
     }) ?? null;
   });
 
+  /**
+   * The app icon as the renderer needs it. Rendered through `SluIconRenderer` (not `FileIcon`)
+   * because that one draws the "missing icon" placeholder when the pack has an entry whose src
+   * can not be resolved, and this widget must never show that placeholder.
+   */
+  const iconState = $derived.by<IconState | null>(() => {
+    const icon = packIcon;
+    if (!icon) {
+      return null;
+    }
+    const src = (prefersDarkColorScheme.value ? icon.dark : icon.light) || icon.base;
+    if (!src) {
+      return null;
+    }
+    return { src, mask: icon.mask ?? null, isAproximatelySquare: !!icon.isAproximatelySquare };
+  });
+
   /** first letter of the app name, the last resort instead of the "missing icon" placeholder */
   const badge = $derived.by(() => ([...(notification?.appName.trim() ?? "")][0] ?? "?").toUpperCase());
 
   let logoFailed = $state(false);
+  let iconFailed = $state(false);
 
   /** a fullscreen window (video, game) should not have an announcement on top of it */
   const isFullscreen = $derived(windows.some((w) => w.isFullscreen && !w.isIconic));
@@ -104,8 +123,27 @@
     const current = notification;
     if (current) {
       IconPackManager.requestIconExtraction({ umid: current.appUmid, path: appPath ?? undefined });
-      logoFailed = false;
     }
+    logoFailed = false;
+    iconFailed = false;
+  });
+
+  // the icon pack can hand a src that does not load; probing it keeps the broken image out of the
+  // UI (the badge is shown instead)
+  $effect(() => {
+    const src = iconState?.src ?? null;
+    iconFailed = false;
+    if (!src) {
+      return;
+    }
+    const probe = new Image();
+    probe.onerror = () => {
+      iconFailed = true;
+    };
+    probe.src = src;
+    return () => {
+      probe.onerror = null;
+    };
   });
 </script>
 
@@ -126,8 +164,8 @@
     <div class="island-app-icon">
       {#if summary.logo && !logoFailed}
         <img src={summary.logo} alt="" onerror={() => (logoFailed = true)} />
-      {:else if packIcon}
-        <FileIcon umid={notification.appUmid} path={appPath} />
+      {:else if iconState && !iconFailed}
+        <SluIconRenderer state={iconState} />
       {:else}
         <span class="island-app-badge">{badge}</span>
       {/if}
