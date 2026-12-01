@@ -15,12 +15,14 @@ body,
   box-sizing: border-box;
   position: relative;
   width: max-content;
-  height: 58px;
-  padding: 0 10px 0 12px;
+  // the very same capsule as the flyouts: same height, same padding, same rounded ends. the two
+  // windows overlap at the top of the screen, so a taller pill would show its straight bottom edge
+  // below the flyout whenever both are on screen.
+  height: 44px;
+  padding: 0 var(--spacing-s);
 
   background-color: var(--slu-std-bg-light-color);
   box-shadow: var(--shadow-m);
-  // fully rounded ends, the same capsule the flyouts use
   border-radius: var(--radius-full);
 
   color: var(--slu-std-fg-color);
@@ -70,8 +72,8 @@ body,
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   overflow: hidden;
   border-radius: var(--radius-s);
   color: var(--slu-std-fg-muted-color);
@@ -110,7 +112,7 @@ body,
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 1px;
+  gap: 0;
   min-width: 0;
   max-width: 300px;
   line-height: 1.2;
@@ -122,7 +124,7 @@ body,
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 0.625rem;
+  font-size: 0.5625rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -143,7 +145,7 @@ body,
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 0.6875rem;
+  font-size: 0.625rem;
   color: var(--slu-std-fg-muted-color);
 }
 
@@ -152,8 +154,8 @@ body,
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   padding: 0;
   margin-left: 2px;
 
