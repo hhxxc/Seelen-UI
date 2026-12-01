@@ -12,7 +12,6 @@ body,
 .island {
   display: flex;
   align-items: center;
-  gap: var(--spacing-s);
   box-sizing: border-box;
   position: relative;
   width: max-content;
@@ -34,9 +33,34 @@ body,
     width: 1px;
     height: 1px;
     padding: 0;
-    gap: 0;
     box-shadow: none;
     background-color: transparent;
+  }
+}
+
+// the card is rebuilt every time a notification arrives, so this animation replays on its own.
+// only the reveal is animated: the window itself shrinks to a pixel when the pill is dismissed,
+// which clips its content, so an exit animation would never be seen.
+@keyframes island-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.island-content {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  animation: island-enter 160ms ease-out;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 }
 

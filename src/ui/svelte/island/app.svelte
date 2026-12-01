@@ -11,7 +11,8 @@
     executableFromUmid,
     summarize,
   } from "./state/notifications.svelte.ts";
-  import { islandMonitor, placeIsland } from "./state/geometry.svelte.ts";
+  import { islandMonitor, placeIsland, refreshCursor, settingsVersion } from "./state/geometry.svelte.ts";
+  import { t } from "./i18n/index.ts";
 
   const notification = $derived(activeNotification.value);
   const summary = $derived(notification ? summarize(notification) : null);
@@ -72,8 +73,13 @@
   let logoFailed = $state(false);
   let iconFailed = $state(false);
 
-  /** a fullscreen window (video, game) should not have an announcement on top of it */
-  const isFullscreen = $derived(windows.some((w) => w.isFullscreen && !w.isIconic));
+  /**
+   * A fullscreen window (video, game) should not have an announcement on top of it. Only the
+   * monitor the island lives on matters: a fullscreen app on another monitor must not silence it.
+   */
+  const isFullscreen = $derived(
+    windows.some((w) => w.isFullscreen && !w.isIconic && w.monitor === islandMonitor.value?.id),
+  );
 
   /** the island exists only while there is something to announce */
   const visible = $derived(!!notification && !isFullscreen);
@@ -83,8 +89,12 @@
     if (!element) {
       return;
     }
-    const rect = element.getBoundingClientRect();
-    await placeIsland(rect.width, rect.height);
+    try {
+      const rect = element.getBoundingClientRect();
+      await placeIsland(rect.width, rect.height);
+    } catch (error) {
+      console.error("Failed to place the island:", error);
+    }
   }
 
   subscribe(SeelenEvent.UserAppWindowsChanged, ({ payload }) => {
@@ -95,9 +105,10 @@
   });
 
   $effect(() => {
-    // keep the pill on the monitor the cursor moved to
+    // keep the pill on the monitor the cursor is on, and follow the toolbar when its height changes
     islandMonitor.value;
-    fit();
+    settingsVersion.value;
+    void fit();
   });
 
   $effect(() => {
@@ -123,6 +134,8 @@
     const current = notification;
     if (current) {
       IconPackManager.requestIconExtraction({ umid: current.appUmid, path: appPath ?? undefined });
+      // the cursor tells which monitor to pop up on, read it before the pill is measured
+      void refreshCursor().then(() => fit());
     }
     logoFailed = false;
     iconFailed = false;
@@ -161,33 +174,36 @@
   }}
 >
   {#if visible && notification && summary}
-    <div class="island-app-icon">
-      {#if summary.logo && !logoFailed}
-        <img src={summary.logo} alt="" onerror={() => (logoFailed = true)} />
-      {:else if iconState && !iconFailed}
-        <SluIconRenderer state={iconState} />
-      {:else}
-        <span class="island-app-badge">{badge}</span>
-      {/if}
-    </div>
+    <div class="island-content">
+      <div class="island-app-icon">
+        {#if summary.logo && !logoFailed}
+          <img src={summary.logo} alt="" onerror={() => (logoFailed = true)} />
+        {:else if iconState && !iconFailed}
+          <SluIconRenderer state={iconState} />
+        {:else}
+          <span class="island-app-badge">{badge}</span>
+        {/if}
+      </div>
 
-    <div class="island-text">
-      <div class="island-app-name">{notification.appName}</div>
-      <div class="island-title">{summary.title}</div>
-      {#if summary.body}
-        <div class="island-subtitle">{summary.body}</div>
-      {/if}
-    </div>
+      <div class="island-text">
+        <div class="island-app-name">{notification.appName}</div>
+        <div class="island-title">{summary.title}</div>
+        {#if summary.body}
+          <div class="island-subtitle">{summary.body}</div>
+        {/if}
+      </div>
 
-    <button
-      class="island-close"
-      title="Dismiss"
-      onclick={(e) => {
-        e.stopPropagation();
-        dismissActiveNotification();
-      }}
-    >
-      ×
-    </button>
+      <button
+        class="island-close"
+        title={$t("dismiss")}
+        aria-label={$t("dismiss")}
+        onclick={(e) => {
+          e.stopPropagation();
+          dismissActiveNotification();
+        }}
+      >
+        ×
+      </button>
+    </div>
   {/if}
 </div>

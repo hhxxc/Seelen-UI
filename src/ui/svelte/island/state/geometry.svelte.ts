@@ -8,6 +8,9 @@ let _monitors = $state.raw<PhysicalMonitor[]>([]);
 let _cursor = $state.raw({ x: 0, y: 0 });
 let _settings = $state.raw<Awaited<ReturnType<typeof Settings.getAsync>> | null>(null);
 
+/** bumped on every settings change so consumers re-place the island when the toolbar height moves */
+let _settingsVersion = $state(0);
+
 subscribe(SeelenEvent.SystemMonitorsChanged, async () => {
   _monitors = await invoke(SeelenCommand.SystemGetMonitors);
 });
@@ -17,30 +20,28 @@ subscribe(SeelenEvent.GlobalMouseMove, ({ payload: [x, y] }) => {
 });
 
 /**
- * The reveal depends on `GlobalMouseMove`, which can stop being delivered while the webview is
- * hidden, so the position is also re-read over IPC. Writing an identical value would wake every
- * consumer for nothing, hence the comparison.
+ * Reads the cursor once. `GlobalMouseMove` already keeps `_cursor` up to date while the widget is
+ * alive, and the window is never hidden (it is shrunk to a pixel instead), so no polling loop is
+ * needed: the position is only re-read right before placing the island on a monitor.
  */
-const CURSOR_POLL_MS = 400;
-setInterval(async () => {
+export async function refreshCursor(): Promise<void> {
   try {
     const [x, y] = await invoke(SeelenCommand.GetMousePosition);
     if (_cursor.x !== x || _cursor.y !== y) {
       _cursor = { x, y };
     }
   } catch {
-    // IPC unavailable, the next tick retries
+    // IPC unavailable, the next caller retries
   }
-}, CURSOR_POLL_MS);
+}
 
 _monitors = await invoke(SeelenCommand.SystemGetMonitors);
-{
-  const [x, y] = await invoke(SeelenCommand.GetMousePosition);
-  _cursor = { x, y };
-}
+await refreshCursor();
 _settings = await Settings.getAsync();
 Settings.onChange((value) => {
   _settings = value;
+  // the toolbar can change height, which moves the island
+  _settingsVersion += 1;
 });
 
 /** the island lives on the monitor the cursor is on, like the phone it copies follows you */
@@ -57,6 +58,12 @@ const _monitor = $derived(
 export const islandMonitor = {
   get value() {
     return _monitor;
+  },
+};
+
+export const settingsVersion = {
+  get value() {
+    return _settingsVersion;
   },
 };
 

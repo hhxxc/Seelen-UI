@@ -7,8 +7,12 @@ const HOLD_MS = 6_000;
 let _active = $state.raw<AppNotification | null>(null);
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-/** ids already known to this widget, the ones present at startup must not pop up */
-const seen = new Set<number>();
+/**
+ * Ids present in the action center on the last event. Replaced on every payload instead of being
+ * accumulated: the payload is the full list, so the set is always as large as the action center
+ * and can not grow forever in a long running session.
+ */
+let known = new Set<number>();
 
 function show(notification: AppNotification): void {
   _active = notification;
@@ -36,10 +40,8 @@ export const activeNotification = {
 };
 
 subscribe(SeelenEvent.Notifications, ({ payload }) => {
-  const fresh = payload.filter((n) => !seen.has(n.id));
-  for (const notification of payload) {
-    seen.add(notification.id);
-  }
+  const fresh = payload.filter((n) => !known.has(n.id));
+  known = new Set(payload.map((n) => n.id));
   if (fresh.length === 0) {
     return;
   }
@@ -48,9 +50,10 @@ subscribe(SeelenEvent.Notifications, ({ payload }) => {
 });
 
 await invoke(SeelenCommand.GetNotifications).then((list) => {
-  // everything already in the action center is old news
+  // everything already in the action center is old news; merged instead of replaced so a payload
+  // that lands while this call is in flight does not resurrect an already announced notification
   for (const notification of list) {
-    seen.add(notification.id);
+    known.add(notification.id);
   }
 });
 
@@ -128,6 +131,9 @@ export async function activate(notification: AppNotification): Promise<void> {
       activationType: notification.content["@activationType"],
       inputData: {},
     });
+  } catch (error) {
+    // the app may have exited between the toast and the click, that is not worth a rejection
+    console.error("Failed to activate notification:", error);
   } finally {
     dismissActiveNotification();
   }
