@@ -30,12 +30,13 @@
     "**/i18n/translations/**",
     "libs/core/dist",
     "**/*.svg",
-    "**/*.xml"
+    "**/*.xml",
+    ".workbuddy/**"
   ],
   "plugins": [
-    "npm:@dprint/typescript@0.101.0",
-    "npm:@dprint/json@0.26.0",
-    "npm:@dprint/markdown@0.29.0",
+    "https://plugins.dprint.dev/typescript-0.101.0.wasm",
+    "https://plugins.dprint.dev/json-0.26.0.wasm",
+    "https://plugins.dprint.dev/markdown-0.29.0.wasm",
     "npm:dprint-plugin-malva@0.16.1",
     "npm:dprint-plugin-markup@0.28.0",
     "npm:dprint-plugin-yaml@0.6.0"
