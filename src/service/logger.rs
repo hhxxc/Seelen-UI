@@ -1,6 +1,7 @@
 use std::sync::LazyLock;
 
 use crate::{error::Result, platform};
+#[cfg(debug_assertions)]
 use owo_colors::OwoColorize;
 
 pub struct SluServiceLogger {}

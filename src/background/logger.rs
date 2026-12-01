@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+#[cfg(debug_assertions)]
 use owo_colors::OwoColorize;
 
 use crate::{error::Result, platform::paths};
@@ -63,7 +64,9 @@ impl SeelenLogger {
             .level_for("tokio_tungstenite", log::LevelFilter::Error)
             .chain(file_dispatch);
 
-        #[cfg(dev)]
+        // `cfg(dev)` was never set by any build configuration, so this coloured console output was
+        // dead code; `debug_assertions` is what actually distinguishes a dev build here
+        #[cfg(debug_assertions)]
         let dispatch = dispatch.chain(
             fern::Dispatch::new()
                 .format(|out, message, record| {
