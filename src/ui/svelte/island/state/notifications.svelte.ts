@@ -74,6 +74,28 @@ function collectTexts(children: ToastBindingChild[], out: string[]): void {
   }
 }
 
+/**
+ * The toast image is only usable when the webview can actually load it: senders that use
+ * `ms-appx:///` or `ms-resource://` leave a URL that renders as a broken image, and a letter
+ * badge looks far better than that.
+ */
+function isWebImage(src: string): boolean {
+  return /^(https?:|data:|blob:|asset:)/i.test(src);
+}
+
+/** `{GUID}\C:\path\app.exe` → `C:\path\app.exe`, the icon pack can look icons up by file name */
+export function executableFromUmid(umid: string | null): string | null {
+  if (!umid) {
+    return null;
+  }
+  const start = umid.search(/[A-Za-z]:\\/);
+  if (start < 0) {
+    return null;
+  }
+  const path = umid.slice(start);
+  return /\.exe$/i.test(path) ? path : null;
+}
+
 /** Flattens the Windows toast payload into the two lines the island can show. */
 export function summarize(notification: AppNotification): NotificationSummary {
   const texts: string[] = [];
@@ -82,8 +104,10 @@ export function summarize(notification: AppNotification): NotificationSummary {
   let logo: string | null = null;
   for (const child of notification.content.visual.binding.$value) {
     if ("image" in child && child.image["@placement"] === "AppLogoOverride" && child.image["@src"]) {
-      logo = child.image["@src"];
-      break;
+      if (isWebImage(child.image["@src"])) {
+        logo = child.image["@src"];
+        break;
+      }
     }
   }
 

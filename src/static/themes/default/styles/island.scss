@@ -58,6 +58,22 @@ body,
   }
 }
 
+// fallback when the app icon is unknown: a neutral letter instead of a broken icon
+.island-app-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+
+  border-radius: inherit;
+  background-color: var(--slu-std-bg-dark-color);
+  color: var(--slu-std-fg-secondary-color);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
 .island-text {
   display: flex;
   flex-direction: column;
