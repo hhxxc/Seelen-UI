@@ -22,7 +22,7 @@ body,
   /* room for the shadow inside the transparent window (the documented exception to the spacing scale) */
   margin: 10px;
 
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-full); /* fully rounded ends, the same capsule as the island */
   background-color: var(--slu-std-bg-light-color);
   box-shadow: var(--shadow-m);
 
@@ -246,6 +246,8 @@ body,
   width: max-content;
   height: auto;
   padding: var(--spacing-xs);
+  /* a multi-line card, not a pill */
+  border-radius: var(--radius-m);
 }
 
 .notification {

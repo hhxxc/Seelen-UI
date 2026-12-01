@@ -20,7 +20,8 @@ body,
 
   background-color: var(--slu-std-bg-light-color);
   box-shadow: var(--shadow-m);
-  border-radius: var(--radius-m);
+  // fully rounded ends, the same capsule the flyouts use
+  border-radius: var(--radius-full);
 
   color: var(--slu-std-fg-color);
   user-select: none;
