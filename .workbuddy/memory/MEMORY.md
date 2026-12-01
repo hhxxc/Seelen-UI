@@ -29,6 +29,20 @@
 - 编译前先 `cmd //c "rd /s /q dist"`，否则 production 构建的清理步骤会被 safe-delete 垫片拦住。
 - NSIS 静默安装在本机不可用，走手工替换 + 重算 `SHA256SUMS`（详见 `2026-11-30.md`）。
 
+## 推送流程（用户明确要求 2026-12-01）
+
+**每次推送前必须再查一遍敏感信息，不能只看"这个是自己的 fork"就跳过。**
+
+- 远端：`fork` = `github.com/hhxxc/Seelen-UI`（**PUBLIC**），本地 `local-fork` → 远端 `fork-patches`，fast-forward。
+- 原因：仓库虽然是自己的 fork，但 public → 推上去即公开，且有过 `git add .` 带出凭据的教训（2026-10-14）。
+- 四层都要扫：① 工作区跟踪文件 ② 未跟踪且未忽略（最危险的一层）③ 全部分支的历史 patch ④ 对象库全量 blob。
+- 脚本：`%TEMP%\scan_fork.py`（HIGH：gh*_/github_pat_/sk-/AKIA/私钥/JWT/URL 内嵌口令/企微 corp id；
+  MED：password|secret|token 赋值、内网 IP、`%USERPROFILE%` 本机路径）。跑完看 HIGH 必须为 0。
+- 扫描范围：`origin/master..local-fork`（fork 独有改动 = 我们推上去的全部内容）+ 工作区 + 未跟踪；
+  上游官方历史不重复审。当前基线：47 提交 / 419 blob，HIGH = 0。
+  MED 只剩两类误报：`lan-ip` 命中 package.json 里的版本号（10.x.y），可用 `\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b` 收紧。
+- 推送后确认：`git ls-remote --heads fork refs/heads/fork-patches` 要和本地 HEAD 一致。
+
 ## 格式化/校验
 
 - `npx dprint check` 曾报 `Version 0.26.0 not found for package @dprint/json`：**不是网络/代理问题**，
