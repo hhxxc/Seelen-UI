@@ -3,6 +3,9 @@
   "identifier": "general",
   "description": "general permissions for all widgets",
   "local": true,
+  "remote": {
+    "urls": ["http://asset.localhost"]
+  },
   "windows": [
     "*"
   ],

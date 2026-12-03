@@ -3,6 +3,9 @@
   "identifier": "general-window",
   "description": "core:window permissions for all widgets",
   "local": true,
+  "remote": {
+    "urls": ["http://asset.localhost"]
+  },
   "windows": [
     "*"
   ],

@@ -26,6 +26,44 @@ use crate::{
 
 pub struct WidgetWebview(pub tauri::WebviewWindow);
 
+/// Resolves a widget's entry point.
+///
+/// The frontend ships inside the executable, but an unpacked `dist/` next to it wins when present:
+/// that copy is served through the asset protocol, so a UI change means replacing files and
+/// restarting instead of a full rebuild. Missing files fall back to the embedded copy, which keeps
+/// installations that predate this folder working unchanged.
+fn widget_url(path: &str) -> tauri::WebviewUrl {
+    if let Some(url) = unpacked_widget_url(path) {
+        return tauri::WebviewUrl::External(url);
+    }
+    tauri::WebviewUrl::App(path.into())
+}
+
+/// The URL of a widget entry point found in the `dist/` next to the executable, if there is one.
+fn unpacked_widget_url(path: &str) -> Option<tauri::Url> {
+    if tauri::is_dev() {
+        return None;
+    }
+    let resources = get_app_handle().path().resource_dir().ok()?;
+    let file = resources.join("dist").join(path);
+    if !file.is_file() {
+        return None;
+    }
+    asset_url(&file)
+}
+
+/// Builds an `asset:` URL for a file on disk.
+///
+/// `convert_file_to_src` escapes the whole path, separators included, which breaks the relative
+/// URLs a widget page uses (`fetch("./translations/en.yml")`): the browser only resolves `../`
+/// against a literal `/`. Encoding first and then turning `%5C` back into `/` keeps both — the
+/// asset handler decodes the rest, and Windows accepts mixed separators.
+fn asset_url(file: &std::path::Path) -> Option<tauri::Url> {
+    let path = file.canonicalize().ok()?;
+    let encoded = urlencoding::encode(&path.to_string_lossy()).replace("%5C", "/");
+    format!("http://asset.localhost/{encoded}").parse().ok()
+}
+
 impl WidgetWebview {
     pub fn create(
         widget: &Widget,
@@ -49,18 +87,16 @@ impl WidgetWebview {
                     .id
                     .resource_name()
                     .ok_or("Can't get internal resource path")?;
-                tauri::WebviewUrl::App(format!("react/{resource_name}/index.html").into())
+                widget_url(&format!("react/{resource_name}/index.html"))
             }
             WidgetLoader::Internal => {
                 let resource_name = widget
                     .id
                     .resource_name()
                     .ok_or("Can't get internal resource path")?;
-                tauri::WebviewUrl::App(format!("svelte/{resource_name}/index.html").into())
+                widget_url(&format!("svelte/{resource_name}/index.html"))
             }
-            WidgetLoader::ThirdParty => {
-                tauri::WebviewUrl::App("vanilla/third_party/index.html".into())
-            }
+            WidgetLoader::ThirdParty => widget_url("vanilla/third_party/index.html"),
         };
 
         let mut builder = tauri::WebviewWindowBuilder::new(get_app_handle(), &label.raw, url)

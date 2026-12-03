@@ -41,7 +41,8 @@
     "licenseFile": "../LICENSE",
     "homepage": "https://github.com/eythaann/Seelen-UI",
     "resources": {
-      "static": "static"
+      "static": "static",
+      "../dist": "dist"
     },
     "targets": [
       "nsis"
