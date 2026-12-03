@@ -12,8 +12,10 @@ use windows::Win32::{
         RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow,
     },
     UI::WindowsAndMessaging::{
-        GW_HWNDNEXT, GetTopWindow, GetWindow, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
-        SWP_ASYNCWINDOWPOS, WM_POWERBROADCAST,
+        GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetTopWindow, GetWindow, GetWindowLongW,
+        PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, RegisterWindowMessageW, SPI_GETWORKAREA,
+        SWP_ASYNCWINDOWPOS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+        WM_POWERBROADCAST,
     },
 };
 
@@ -155,6 +157,7 @@ pub fn register_app_bar(
 
     let addr = app_bar.hwnd().0 as isize;
     let mut registered = REGISTERED_BARS.lock();
+    let is_new = !registered.iter().any(|bar| bar.hwnd == addr);
     match registered.iter_mut().find(|bar| bar.hwnd == addr) {
         Some(bar) => {
             bar.rect = rect.clone();
@@ -162,6 +165,14 @@ pub fn register_app_bar(
         }
         None => {
             if !app_bar.register() {
+                log::error!(
+                    "App bar ABM_NEW refused hwnd={addr} rect=({},{},{},{}) edge={edge:?}: {}",
+                    rect.left,
+                    rect.top,
+                    rect.right,
+                    rect.bottom,
+                    std::io::Error::last_os_error()
+                );
                 return Err("Failed to register App Bar".into());
             }
             registered.push(RegisteredAppBar {
@@ -171,8 +182,38 @@ pub fn register_app_bar(
             });
         }
     }
-    app_bar.set_pos();
+    let reserved = app_bar.set_pos();
+    // the reservation is the whole point: log the work area so a bar that registers but reserves
+    // nothing (maximized windows stay underneath it) is visible in the log at a glance
+    log::info!(
+        "App bar {} hwnd={} rect=({},{},{},{}) set_pos={} work_area={:?} style=0x{:x} ex=0x{:x}",
+        if is_new { "registered" } else { "updated" },
+        addr,
+        rect.left,
+        rect.top,
+        rect.right,
+        rect.bottom,
+        reserved,
+        current_work_area(),
+        unsafe { GetWindowLongW(app_bar.hwnd(), GWL_STYLE) },
+        unsafe { GetWindowLongW(app_bar.hwnd(), GWL_EXSTYLE) }
+    );
     Ok(())
+}
+
+/// `SPI_GETWORKAREA` in the same coordinates the app bars use (the desktop is DPI aware here).
+fn current_work_area() -> Option<RECT> {
+    let mut rect = RECT::default();
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(&mut rect as *mut _ as *mut core::ffi::c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .ok()?;
+    Some(rect)
 }
 
 pub fn unregister_app_bar(webview: &tauri::WebviewWindow) -> Result<()> {
@@ -197,20 +238,39 @@ pub fn reapply_app_bars() {
             .with_edge(to_native_edge(bar.edge));
 
         if app_bar.register() {
-            app_bar.set_pos();
-            log::info!("App bar re-registered after the shell forgot it");
+            let reserved = app_bar.set_pos();
+            log::info!("App bar re-registered after the shell forgot it (set_pos={reserved})");
         } else {
             log::error!("Failed to re-register an App Bar");
         }
     }
 }
 
-/// Listens for the power broadcast that reports a resume and re-applies the app bars, because the
-/// shell forgets them across a sleep. The subscription is installed once, on the first app bar
-/// registration.
+/// Listens for the two things that make the shell forget the app bars, and re-applies them.
+///
+/// - a resume from sleep (`WM_POWERBROADCAST`), which drops the registrations while the windows
+///   keep drawing;
+/// - an explorer restart (`TaskbarCreated`, broadcast to every top level window). This one matters
+///   most on this fork: Seelen hides the native taskbar on startup, the shell restarts right after
+///   the toolbar registered, and the reservation was gone before the first maximized window
+///   appeared — the toolbar ended up covering every maximized window.
+///
+/// The subscription is installed once, on the first app bar registration.
 pub fn watch_for_lost_app_bars() {
     static WATCH: LazyLock<()> = LazyLock::new(|| {
-        subscribe_to_background_window(|msg, w_param, _| {
+        let taskbar_created =
+            unsafe { RegisterWindowMessageW(windows::core::w!("TaskbarCreated")) };
+
+        subscribe_to_background_window(move |msg, w_param, _| {
+            if taskbar_created != 0 && msg == taskbar_created {
+                reapply_app_bars();
+                // explorer is still bringing its own windows up; reserve again once it settled
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    reapply_app_bars();
+                });
+            }
+
             let is_resume = msg == WM_POWERBROADCAST
                 && matches!(
                     w_param as u32,

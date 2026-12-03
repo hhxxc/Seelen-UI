@@ -1,8 +1,8 @@
 use windows::Win32::{
     Foundation::{HWND, LPARAM, RECT},
     UI::Shell::{
-        ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETSTATE, ABM_NEW, ABM_REMOVE, ABM_SETPOS,
-        ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
+        ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE,
+        ABM_SETPOS, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
     },
 };
 
@@ -54,9 +54,19 @@ impl AppBarData {
     }
 
     /// `ABM_SETPOS`: reserves the configured rect on the configured edge.
-    pub fn set_pos(&self) {
+    ///
+    /// Returns whether the shell accepted the reservation; a `true` here means the work area was
+    /// shrunk, which is the only way to tell a working app bar from one that registered but never
+    /// got its space.
+    pub fn set_pos(&self) -> bool {
         let mut data = self.0;
-        unsafe { SHAppBarMessage(ABM_SETPOS, &mut data) };
+        unsafe { SHAppBarMessage(ABM_SETPOS, &mut data) != 0 }
+    }
+
+    /// `ABM_QUERYPOS`: asks the shell where it would place the bar without reserving anything.
+    pub fn query_pos(&self) -> bool {
+        let mut data = self.0;
+        unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut data) != 0 }
     }
 
     /// `ABM_REMOVE`: unregisters the app bar, releasing its reserved space.
