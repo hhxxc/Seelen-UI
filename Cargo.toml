@@ -11,9 +11,13 @@ debug = false
 [profile.release]
 debug = "limited"
 strip = true
-opt-level = "z"
-lto = true
-codegen-units = 1
+# Fork tweak: upstream compiles with opt-level "z" + fat LTO + a single codegen unit, which pins
+# every build to one core (25-30 min on a 16-core machine) to save a few MB of binary. This is a
+# personal build, not a store release: parallel codegen and thin LTO bring a full rebuild down to
+# single-digit minutes at the cost of a slightly larger exe.
+opt-level = 2
+lto = "thin"
+codegen-units = 16
 
 [workspace]
 members = [
