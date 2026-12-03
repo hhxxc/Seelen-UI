@@ -34,6 +34,8 @@ Widget.self.webview.listen(onAppMenuClick, ({ payload }) => {
     launchItem(item, true);
   } else if (key === "copy_hwnd") {
     navigator.clipboard.writeText(JSON.stringify(windows.map((w) => w.id.split("_")[0])));
+  } else if (key === "restart") {
+    void restartItem(item, windows);
   } else if (key === "close") {
     windows.forEach((w) => invoke(SeelenCommand.WegCloseApp, { id: w.id }));
   } else if (key === "kill") {
@@ -129,6 +131,14 @@ export function getUserApplicationContextMenu(
 
     items.push({
       type: "Item",
+      key: "restart",
+      icon: "RiRestartLine",
+      label: t("app_menu.restart"),
+      callbackEvent: onAppMenuClick,
+    });
+
+    items.push({
+      type: "Item",
       key: "close",
       icon: "BiWindowClose",
       label: windows.length > 1 ? t("app_menu.close_multiple") : t("app_menu.close"),
@@ -150,6 +160,29 @@ export function getUserApplicationContextMenu(
   }
 
   return { identifier, items };
+}
+
+/**
+ * Closes every window of the app and starts it again. The relaunch waits for the windows to go
+ * away (or two and a half seconds, whichever comes first) so a single-instance app does not just
+ * bring the copy that is still shutting down back to the front. Windows that ignore the close
+ * request are left alone instead of being killed: restarting must never throw unsaved work away.
+ */
+async function restartItem(item: AppOrFileWegItem, windows: UserAppWindow[]): Promise<void> {
+  const ids = new Set(windows.map((w) => w.id));
+
+  await Promise.all([...ids].map((id) => invoke(SeelenCommand.WegCloseApp, { id })));
+
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    const running = await invoke(SeelenCommand.GetUserAppWindows);
+    if (!running.some((w) => ids.has(w.id))) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+
+  await launchItem(item, false);
 }
 
 export function launchItem(item: AppOrFileWegItem, elevated: boolean) {
