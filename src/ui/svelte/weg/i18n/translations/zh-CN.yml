@@ -10,6 +10,7 @@ app_menu:
   pin_to_center: 固定到中心
   pin_to_left: 固定到左侧
   pin_to_right: 固定到右侧
+  restart: 重启
   run_as: 以管理员身份运行
   unpin: 取消固定
 context_menu:
