@@ -12,7 +12,7 @@ use windows::Win32::{
         RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow,
     },
     UI::WindowsAndMessaging::{
-        GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetTopWindow, GetWindow, GetWindowLongW,
+        GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetTopWindow, GetWindow, GetWindowLongW, IsWindow,
         PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, RegisterWindowMessageW, SPI_GETWORKAREA,
         SWP_ASYNCWINDOWPOS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
         WM_POWERBROADCAST,
@@ -233,7 +233,17 @@ pub fn unregister_app_bar(webview: &tauri::WebviewWindow) -> Result<()> {
 pub fn reapply_app_bars() {
     let bars: Vec<RegisteredAppBar> = REGISTERED_BARS.lock().clone();
     for bar in bars {
-        let app_bar = AppBarData::from_handle(HWND(bar.hwnd as *mut _))
+        let hwnd = HWND(bar.hwnd as *mut _);
+
+        // A widget reload creates a new window, so the entry kept for the old one points at a dead
+        // hwnd: `ABM_NEW` fails on it and the only thing re-registering it achieves is noise in
+        // the log. The live bar registers itself again on its own.
+        if unsafe { !IsWindow(Some(hwnd)).as_bool() } {
+            REGISTERED_BARS.lock().retain(|b| b.hwnd != bar.hwnd);
+            continue;
+        }
+
+        let app_bar = AppBarData::from_handle(hwnd)
             .with_rect(to_win32_rect(&bar.rect))
             .with_edge(to_native_edge(bar.edge));
 
