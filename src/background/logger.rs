@@ -134,6 +134,22 @@ pub fn register_panic_hook() {
         }
 
         log::error!("A panic occurred:\n  Cause: {cause}\n  Location: {string_location}");
+
+        // A panic inside tao's event loop loses the loop's event handler, and from then on every
+        // event panics again with "either event handler is re-entrant": the process stays alive
+        // while the toolbar, dock and hotkeys are gone, so the service watchdog has nothing to
+        // restart and the desktop stays broken until the next manual launch. Leaving the process
+        // lets the watchdog bring the UI back in a couple of seconds instead.
+        if cause.contains("either event handler is re-entrant")
+            || cause.contains("cannot move state from Destroyed")
+        {
+            log::error!("The event loop can not continue, exiting so it gets restarted");
+            base_hook(info);
+            // the log writer is asynchronous, give it a moment to flush the lines above
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            std::process::exit(70);
+        }
+
         base_hook(info);
     }));
 }
