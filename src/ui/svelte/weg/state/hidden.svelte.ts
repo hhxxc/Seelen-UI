@@ -147,6 +147,12 @@ $effect.root(() => {
     const { delayToHide, delayToShow, hideMode, position } = settingsState;
     const cursor = mousePos.value;
     const monitor = systemState.currentMonitor;
+    if (!monitor) {
+      // no monitor resolved yet, the corner hotzone is meaningless without its rect
+      cancelPending();
+      wantsHidden = null;
+      return;
+    }
 
     const { hidden, flush } = decideDockHidden({
       hideMode,

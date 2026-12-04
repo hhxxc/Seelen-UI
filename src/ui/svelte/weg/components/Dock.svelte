@@ -27,7 +27,7 @@
   function isItemVisible(item: SwItem): boolean {
     const pinnedVisibility = settings?.pinnedItemsVisibility as WegPinnedItemsVisibility;
     const monitor = systemState.currentMonitor;
-    const showPinned = pinnedVisibility === WegPinnedItemsVisibility.Always || monitor.isPrimary;
+    const showPinned = pinnedVisibility === WegPinnedItemsVisibility.Always || !!monitor?.isPrimary;
 
     if (item.type !== "AppOrFile") {
       return showPinned;

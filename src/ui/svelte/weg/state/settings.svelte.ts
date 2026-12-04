@@ -11,19 +11,28 @@ import { rootEffectAsync } from "libs/ui/svelte/utils/RootEffect.svelte.ts";
 let isWidgetReady = $state(false);
 const settings = $derived(_settings.value.byWidget["@seelen/weg"]);
 
+/** used until the monitor list is known, or while the id of this dock does not resolve */
+const EMPTY_RECT = { left: 0, top: 0, right: 0, bottom: 0 };
+
 const workArea = $derived.by(() => {
-  const workArea = systemState.currentMonitor.rect;
+  const monitor = systemState.currentMonitor;
+  if (!monitor) {
+    // The geometry is not applied until a monitor is known (see updateWidgetPosition), this only
+    // keeps the derived values below total.
+    return EMPTY_RECT;
+  }
+  const workArea = monitor.rect;
   const tbConfig = _settings.value.byWidget["@seelen/fancy-toolbar"];
-  const tbMonitorConfig = (_settings.value.monitorsV3[systemState.currentMonitor.id] as any)
-    ?.byWidget?.["@seelen/fancy-toolbar"] || { enabled: true };
+  const tbMonitorConfig = (_settings.value.monitorsV3[monitor.id] as any)?.byWidget?.[
+    "@seelen/fancy-toolbar"
+  ] || { enabled: true };
 
   if (!tbConfig?.enabled || !tbMonitorConfig?.enabled) {
     return workArea;
   }
 
   const tbSize = Math.round(
-    (tbConfig.itemSize + tbConfig.padding * 2 + tbConfig.margin * 2) *
-      systemState.currentMonitor.scaleFactor,
+    (tbConfig.itemSize + tbConfig.padding * 2 + tbConfig.margin * 2) * monitor.scaleFactor,
   );
 
   switch (tbConfig.position) {
@@ -43,7 +52,7 @@ const widgetRect = $derived.by(() => {
 
   const size = Math.round(
     (settings.size + settings.padding * 2 + settings.margin * 2) *
-      systemState.currentMonitor.scaleFactor,
+      (systemState.currentMonitor?.scaleFactor ?? 1),
   );
 
   switch (settings.position) {
@@ -174,6 +183,12 @@ export function isHorizontalDock(): boolean {
 }
 
 async function updateWidgetPosition() {
+  if (!systemState.currentMonitor) {
+    // The monitor list is still loading, or the id of this dock no longer exists (display
+    // re-enumerated). Applying the empty rect would collapse the dock to 0x0; the effect runs
+    // again as soon as a monitor resolves.
+    return;
+  }
   const { hitboxRect, webviewRect } = widgetRect;
   const isTouch = isTouchPrimary.value;
   const hideMode = settings.hideMode;
