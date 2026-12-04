@@ -17,6 +17,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use tauri::Manager;
+
 use crate::error::Result;
 
 static ATOMIC_WRITE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -72,17 +74,28 @@ where
 }
 
 /// intended to work as converFileToSrc in JS side using tauri library
+///
+/// The file is also added to the asset protocol scope: notification images (and anything else
+/// pointing at a user file) usually live outside the folders the scope allows up front, so the
+/// URL would be refused with a 403 and the image silently missing. Paths that are already allowed
+/// are matched as a set, so calling this repeatedly for the same file costs nothing.
 pub fn convert_file_to_src(path: &Path) -> String {
     #[cfg(any(windows, target_os = "android"))]
     let base = "http://asset.localhost/";
     #[cfg(not(any(windows, target_os = "android")))]
     let base = "asset://localhost/";
-    let path = path
-        .canonicalize()
-        .unwrap_or_else(|_| path.to_path_buf())
-        .to_string_lossy()
-        .to_string();
-    let encoded = urlencoding::encode(&path);
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if let Err(err) = crate::app::get_app_handle()
+        .asset_protocol_scope()
+        .allow_file(&path)
+    {
+        log::warn!(
+            "Failed to allow {} on the asset protocol: {err:?}",
+            path.display()
+        );
+    }
+    let path_str = path.to_string_lossy();
+    let encoded = urlencoding::encode(&path_str);
     format!("{base}{encoded}")
 }
 
