@@ -4,7 +4,7 @@
   "description": "core:window permissions for all widgets",
   "local": true,
   "remote": {
-    "urls": ["http://asset.localhost"]
+    "urls": ["http://dist.localhost/*"]
   },
   "windows": [
     "*"

@@ -26,11 +26,19 @@ use crate::{
 
 pub struct WidgetWebview(pub tauri::WebviewWindow);
 
+/// Custom URI scheme used to serve an unpacked `dist/` folder to the widgets.
+///
+/// Its root is the `dist/` directory itself, not the drive: the widget pages reference their shared
+/// entry point with an absolute path (`/vanilla/entry-point/index.js`), so a protocol rooted at the
+/// frontend copy keeps those URLs valid. Tauri also treats `http://dist.localhost` as a local
+/// origin, which is what makes IPC work for those pages without granting a remote capability.
+pub const DIST_SCHEME: &str = "dist";
+
 /// Resolves a widget's entry point.
 ///
 /// The frontend ships inside the executable, but an unpacked `dist/` next to it wins when present:
-/// that copy is served through the asset protocol, so a UI change means replacing files and
-/// restarting instead of a full rebuild. Missing files fall back to the embedded copy, which keeps
+/// that copy is served through [`DIST_SCHEME`], so a UI change means replacing files and restarting
+/// instead of a full rebuild. Missing files fall back to the embedded copy, which keeps
 /// installations that predate this folder working unchanged.
 fn widget_url(path: &str) -> tauri::WebviewUrl {
     if let Some(url) = unpacked_widget_url(path) {
@@ -39,29 +47,89 @@ fn widget_url(path: &str) -> tauri::WebviewUrl {
     tauri::WebviewUrl::App(path.into())
 }
 
-/// The URL of a widget entry point found in the `dist/` next to the executable, if there is one.
+/// The URL of a widget entry point found in the unpacked `dist/`, if there is one.
 fn unpacked_widget_url(path: &str) -> Option<tauri::Url> {
     if tauri::is_dev() {
         return None;
     }
-    let resources = get_app_handle().path().resource_dir().ok()?;
-    let file = resources.join("dist").join(path);
-    if !file.is_file() {
+    let dir = get_app_handle().path().resource_dir().ok()?.join("dist");
+    if !dir.join(path).is_file() {
         return None;
     }
-    asset_url(&file)
+    format!("http://{DIST_SCHEME}.localhost/{path}")
+        .parse()
+        .ok()
 }
 
-/// Builds an `asset:` URL for a file on disk.
-///
-/// `convert_file_to_src` escapes the whole path, separators included, which breaks the relative
-/// URLs a widget page uses (`fetch("./translations/en.yml")`): the browser only resolves `../`
-/// against a literal `/`. Encoding first and then turning `%5C` back into `/` keeps both — the
-/// asset handler decodes the rest, and Windows accepts mixed separators.
-fn asset_url(file: &std::path::Path) -> Option<tauri::Url> {
-    let path = file.canonicalize().ok()?;
-    let encoded = urlencoding::encode(&path.to_string_lossy()).replace("%5C", "/");
-    format!("http://asset.localhost/{encoded}").parse().ok()
+/// Serves the unpacked `dist/` folder; see [`DIST_SCHEME`].
+pub fn serve_unpacked_dist(
+    ctx: tauri::UriSchemeContext<'_, tauri::Wry>,
+    request: tauri::http::Request<Vec<u8>>,
+) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{Response, StatusCode, header};
+
+    let error = |status: StatusCode| {
+        Response::builder()
+            .status(status)
+            .body(Vec::new())
+            .expect("empty response is always valid")
+    };
+
+    let Ok(resources) = ctx.app_handle().path().resource_dir() else {
+        return error(StatusCode::NOT_FOUND);
+    };
+
+    let Ok(decoded) = urlencoding::decode(request.uri().path()) else {
+        return error(StatusCode::BAD_REQUEST);
+    };
+    let relative = decoded.trim_start_matches('/');
+    // never escape the frontend folder
+    if relative.is_empty() || relative.split(['/', '\\']).any(|part| part == "..") {
+        return error(StatusCode::NOT_FOUND);
+    }
+
+    let file = resources.join("dist").join(relative);
+    let Ok(body) = std::fs::read(&file) else {
+        return error(StatusCode::NOT_FOUND);
+    };
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime_type(&file))
+        .header(header::CONTENT_LENGTH, body.len())
+        // the whole point of this folder is replacing files in place, so never serve a stale copy
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .body(body)
+        .expect("asset response is always valid")
+}
+
+/// Minimal extension to content-type mapping for the files a built widget ships.
+fn mime_type(file: &std::path::Path) -> &'static str {
+    let extension = file
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "html" => "text/html",
+        "js" | "mjs" => "text/javascript",
+        "css" => "text/css",
+        "json" | "map" => "application/json",
+        "yml" | "yaml" => "text/yaml",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "jpg" | "jpeg" => "image/jpeg",
+        "ico" => "image/vnd.microsoft.icon",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "ttf" => "font/ttf",
+        "wasm" => "application/wasm",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        _ => "application/octet-stream",
+    }
 }
 
 impl WidgetWebview {

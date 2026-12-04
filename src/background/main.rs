@@ -95,6 +95,10 @@ async fn main() -> std::process::ExitCode {
     let mut app_builder = tauri::Builder::default();
     app_builder = register_plugins(app_builder);
     app_builder = register_invoke_handler(app_builder);
+    app_builder = app_builder.register_uri_scheme_protocol(
+        crate::widgets::webview::DIST_SCHEME,
+        crate::widgets::webview::serve_unpacked_dist,
+    );
 
     // if no custom runtime is present, the app will use the installed with the system
     #[cfg(windows)]
