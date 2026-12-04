@@ -89,6 +89,9 @@ impl TaskbarManager {
 
     fn run_hide_pass(&self) {
         let mut focus_moved = false;
+        // A pass retries the same operation up to 14 times, so a permanent failure (access
+        // denied, taskbar of another session) would otherwise repeat its log line every time.
+        let mut failure_logged = false;
         for delay in HIDE_PASS_DELAYS_MS {
             if delay > 0 {
                 std::thread::sleep(std::time::Duration::from_millis(delay));
@@ -99,7 +102,12 @@ impl TaskbarManager {
             }
             match self.platform.hide(!focus_moved, || self.is_hidden()) {
                 Ok(moved) => focus_moved |= moved,
-                Err(err) => log::error!("Failed to hide the native taskbar: {err:?}"),
+                Err(err) => {
+                    if !failure_logged {
+                        failure_logged = true;
+                        log::warn!("Failed to hide the native taskbar: {err:?}");
+                    }
+                }
             }
         }
     }

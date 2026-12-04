@@ -9,7 +9,8 @@ use windows::Win32::{
             SendInput, VIRTUAL_KEY, VK_CONTROL, VK_MENU,
         },
         WindowsAndMessaging::{
-            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsHungAppWindow,
+            SetForegroundWindow,
         },
     },
 };
@@ -145,6 +146,13 @@ pub fn set_foreground(hwnd: isize) -> Result<(), String> {
     }
 
     let foreground = unsafe { GetForegroundWindow() };
+    // Attaching to the thread of a window that is not pumping messages blocks until that
+    // window answers, which never happens while e.g. explorer is restarting; the service used
+    // to freeze there for good, losing its IPC pipe and leaving the native taskbar on screen.
+    // A hung window cannot be made foreground through this escalation anyway.
+    if !foreground.is_invalid() && unsafe { IsHungAppWindow(foreground) }.as_bool() {
+        return Err("the foreground window is not responding".to_string());
+    }
     let foreground_thread = unsafe { GetWindowThreadProcessId(foreground, None) };
     with_attached_thread_input(foreground_thread, || {
         let _ = unsafe { BringWindowToTop(target_hwnd) };
