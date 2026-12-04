@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Widget } from "@seelen-ui/lib";
   import { NotificationsMode } from "@seelen-ui/lib/types";
+  import { listen } from "@tauri-apps/api/event";
 
   import { state as gState } from "./state/mod.svelte";
   import { RendererState } from "./state/placement.svelte";
@@ -21,6 +22,25 @@
   let orientation = $derived(
     ["left", "right"].includes(ConfigState.config.placement) ? "vertical" : "horizontal",
   );
+
+  /**
+   * Volume/brightness changes made from the quick settings panel are not announced: the panel is
+   * showing the very same value under the cursor, so a second indicator on top of it is noise.
+   * Changes from the keyboard or the hardware keys never go through that panel, so they still
+   * show the flyout. The event carries no state on purpose — each one just extends the lease,
+   * which means a lost event can only shorten the suppression, never leave it stuck.
+   */
+  const QS_SUPPRESS_LEASE_MS = 1500;
+  let suppressedUntil = $state(0);
+
+  $effect(() => {
+    const unlisten = listen("internal::quick-settings-interacting", () => {
+      suppressedUntil = Date.now() + QS_SUPPRESS_LEASE_MS;
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  });
 
   let output = $derived.by(() => {
     return gState.mediaOutputs.find((o) => o.isDefaultMultimedia);
@@ -86,12 +106,14 @@
 
   $effect(() => {
     let somethingChanged = false;
+    const adjustingInQuickSettings = Date.now() < suppressedUntil;
 
     // Guard with `output` so we never show an empty flyout when the device is removed.
     if (
       ConfigState.config.showVolumeChange &&
       prev.volume.toFixed(2) !== volume.toFixed(2) &&
-      output
+      output &&
+      !adjustingInQuickSettings
     ) {
       lastChanged = "mediaDevices";
       somethingChanged = true;
@@ -113,7 +135,11 @@
     const changedBrightness = [...brightnessLevels].find(
       ([id, level]) => prev.brightnessLevels.has(id) && prev.brightnessLevels.get(id) !== level,
     );
-    if (ConfigState.config.showBrightnessChange && changedBrightness) {
+    if (
+      ConfigState.config.showBrightnessChange &&
+      changedBrightness &&
+      !adjustingInQuickSettings
+    ) {
       brightnessMonitorId = changedBrightness[0];
       lastChanged = "brightness";
       somethingChanged = true;
