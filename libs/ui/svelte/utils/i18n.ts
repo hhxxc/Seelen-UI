@@ -73,6 +73,10 @@ export const locale = {
   },
 
   async set(newLocale: string) {
+    // The English strings are the fallback every other locale relies on, so make sure they are
+    // in place before switching: `loadLocale("en")` at module load is fire-and-forget, and a
+    // locale with a missing key would otherwise report the key as untranslated.
+    await loadLocale("en");
     await loadLocale(newLocale);
     _locale.set(newLocale);
   },
