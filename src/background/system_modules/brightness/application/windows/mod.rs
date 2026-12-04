@@ -247,10 +247,34 @@ impl Panels {
 
     /// Returns whether the known DDC/CI panels changed.
     fn ddcci_scan(&self, targets: &[ScanTarget]) -> bool {
+        // Panels Windows already exposes through WMI (laptop internal panels) must not be
+        // touched through DDC/CI: on some machines the kernel implementation crashes with a
+        // stack buffer overrun inside `win32kfull!CPhysicalMonitorHandle::DdcciGetVCPFeature`,
+        // which bugchecks the whole system. WMI is the supported path for those panels anyway.
+        let wmi_ids: Vec<MonitorId> = self
+            .wmi
+            .to_vec()
+            .into_iter()
+            .map(|p| p.monitor_id)
+            .collect();
+
         let _guard = DDCCI_LOCK.lock();
         let mut found = Vec::new();
         for target in targets {
             let ScanTarget { monitor, id, name } = target;
+            if wmi_ids.contains(id) {
+                log::debug!(
+                    "Skipping DDC/CI on {name} ({id}): the panel is controlled through WMI"
+                );
+                continue;
+            }
+            // A monitor with no readable EDID is simulated (virtual display adapter, or a
+            // display behind something that hides it). Those have no real VCP feature and are
+            // the ones most likely to make the DDC/CI call misbehave.
+            if id.0.starts_with("SIMULATED_") {
+                log::debug!("Skipping DDC/CI on {name} ({id}): no EDID, treated as virtual");
+                continue;
+            }
             let Ok(panels) = ddcci::physical_monitors(monitor) else {
                 continue;
             };
