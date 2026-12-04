@@ -345,11 +345,33 @@ impl WidgetPod {
                         log::warn!("Liveness prove failed for {label} (attempt {}/{LIVENESS_PROVE_MAX_RETRIES}), reloading webview.", attempt + 1);
 
                         if attempt < LIVENESS_PROVE_MAX_RETRIES {
-                            WIDGET_MANAGER.deployments.get(&label.widget_id, |deployment| {
-                                deployment.pods.get(&label, |pod| {
-                                    pod.soft_restart();
+                            if attempt == 0 {
+                                // A reload is enough for a page that is alive but stuck.
+                                WIDGET_MANAGER.deployments.get(&label.widget_id, |deployment| {
+                                    deployment.pods.get(&label, |pod| {
+                                        pod.soft_restart();
+                                    });
                                 });
-                            });
+                            } else {
+                                // Once a reload has already failed, the webview is most likely
+                                // unusable: a dead renderer process answers every call with
+                                // ERROR_INVALID_STATE (0x8007139F) and reloading it only floods
+                                // the log. Recreate the window instead, the same way a destroyed
+                                // window is recovered; that also ends this liveness task.
+                                let label = label.clone();
+                                std::thread::spawn(move || {
+                                    WIDGET_MANAGER.deployments.get(&label.widget_id, |deploy| {
+                                        deploy.kill_pod(&label);
+                                        deploy.reconcile();
+                                        if !deploy.definition.lazy
+                                            && !GAME_MODE_ACTIVE
+                                                .load(std::sync::atomic::Ordering::Acquire)
+                                        {
+                                            deploy.start_all_webviews();
+                                        }
+                                    });
+                                });
+                            }
                         } else {
                             log::error!("Liveness prove failed for {label} too many times, giving up.");
                             let lang = rust_i18n::locale();
