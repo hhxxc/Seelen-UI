@@ -354,6 +354,13 @@ impl TrayState {
         let wm_messages = match action {
             SystrayIconAction::LeftClick => vec![WM_LBUTTONDOWN, WM_LBUTTONUP],
             SystrayIconAction::LeftDoubleClick => vec![WM_LBUTTONDBLCLK, WM_LBUTTONUP],
+            // For version 4+ icons the shell opens the menu with `WM_CONTEXTMENU` only (see the
+            // remarks of Shell_NotifyIcon). Sending the button messages as well makes apps whose
+            // menu is a self-drawn popup (Flutter/Chromium trays) create it twice: the second
+            // window never gets laid out and is left behind as an invisible frame.
+            SystrayIconAction::RightClick if icon.version.is_some_and(|version| version >= 4) => {
+                vec![]
+            }
             SystrayIconAction::RightClick => {
                 vec![WM_RBUTTONDOWN, WM_RBUTTONUP]
             }
