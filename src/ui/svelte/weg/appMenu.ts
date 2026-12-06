@@ -135,6 +135,7 @@ export function getUserApplicationContextMenu(
       icon: "RiRestartLine",
       label: t("app_menu.restart"),
       callbackEvent: onAppMenuClick,
+      danger: true,
     });
 
     items.push({
