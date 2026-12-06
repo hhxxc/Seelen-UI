@@ -5,6 +5,8 @@
 mod windows;
 
 use std::{
+    collections::hash_map::DefaultHasher,
+    hash::{Hash, Hasher},
     path::{Path, PathBuf},
     sync::LazyLock,
 };
@@ -22,6 +24,42 @@ type Platform = windows::WindowsNativeWallpaper;
 
 const STATE_FILENAME: &str = "state.json";
 const BLACK_FILENAME: &str = "black.bmp";
+/// Folder with the monitor-sized copies handed over to the shell.
+const CACHE_FOLDER: &str = "cache";
+/// Formats `image` can re-encode to jpeg. Anything else is passed to the shell untouched.
+const SUPPORTED_SOURCES: [&str; 7] = ["jpg", "jpeg", "png", "bmp", "webp", "tif", "tiff"];
+const JPEG_QUALITY: u8 = 90;
+/// Monitor-sized copies kept in the cache, so switching back to a wallpaper is instant.
+const CACHE_KEEP_FILES: usize = 16;
+
+/// Drops the oldest cached copies once there are more than `max_files`.
+fn prune_cache(folder: &Path, keep: &Path, max_files: usize) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let mut others: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.path() != keep)
+        .filter_map(|entry| {
+            let metadata = entry.metadata().ok()?;
+            if !metadata.is_file() {
+                return None;
+            }
+            let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
+            Some((modified, entry.path()))
+        })
+        .collect();
+
+    if others.len() < max_files {
+        return;
+    }
+
+    others.sort_by_key(|(modified, _)| *modified);
+    let excess = others.len() + 1 - max_files;
+    for (_, path) in others.into_iter().take(excess) {
+        let _ = std::fs::remove_file(path);
+    }
+}
 
 pub struct NativeWallpaperManager {
     worker: Sender<Request>,
@@ -111,6 +149,16 @@ impl Worker {
             Some(path) if path.is_file() => path,
             _ => self.black_wallpaper()?,
         };
+        // the shell transcodes whatever it is given to the monitor size on every call, which is
+        // what made a wallpaper switch freeze the whole desktop on 4K/7K images: hand over an
+        // already monitor-sized copy instead, so that step becomes a cheap copy.
+        let target = match self.shell_ready(&target) {
+            Ok(prepared) => prepared,
+            Err(err) => {
+                log::warn!("Native wallpaper keeps the original file: {err:?}");
+                target
+            }
+        };
         let target_str = target.to_string_lossy().to_string();
 
         let current = self.platform.wallpapers()?;
@@ -152,7 +200,83 @@ impl Worker {
         self.save()?;
 
         log::debug!("Setting native wallpaper: {target_str}");
-        self.platform.set_filled_wallpaper(&target_str)
+        let started = std::time::Instant::now();
+        let result = self.platform.set_filled_wallpaper(&target_str);
+        log::debug!(
+            "Native wallpaper applied in {}ms",
+            started.elapsed().as_millis()
+        );
+        result
+    }
+
+    /// Monitor-sized jpeg copy of `source`, cached between runs.
+    ///
+    /// `IDesktopWallpaper::SetWallpaper` makes the shell decode, downscale and re-encode the
+    /// image for every monitor, synchronously. With a 4K/7K original that blocks the desktop for
+    /// hundreds of milliseconds on each wallpaper change, even though the image is painted by
+    /// our webviews and this native copy is never actually seen.
+    fn shell_ready(&self, source: &Path) -> Result<PathBuf> {
+        let extension = source
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !SUPPORTED_SOURCES.contains(&extension.as_str()) {
+            return Ok(source.to_path_buf());
+        }
+
+        let Some((max_width, max_height)) = self.platform.largest_monitor_size()? else {
+            return Ok(source.to_path_buf());
+        };
+
+        // header only, no pixel decoding
+        let (width, height) = image::ImageReader::open(source)?
+            .with_guessed_format()?
+            .into_dimensions()?;
+        if width <= max_width && height <= max_height {
+            return Ok(source.to_path_buf());
+        }
+
+        let folder = self.folder()?.join(CACHE_FOLDER);
+        std::fs::create_dir_all(&folder)?;
+
+        let mut hasher = DefaultHasher::new();
+        source.hash(&mut hasher);
+        std::fs::metadata(source)?.modified().ok().hash(&mut hasher);
+        let name = format!("{:016x}-{max_width}x{max_height}.jpg", hasher.finish());
+        let cached = folder.join(name);
+        if cached.is_file() {
+            return Ok(cached);
+        }
+
+        log::debug!("Preparing the native wallpaper: {source:?} -> {cached:?}");
+        // fit inside instead of cropping: the fill position and any other monitor aspect are
+        // still handled by the shell, which now only has to scale a small image
+        let started = std::time::Instant::now();
+        let resized = image::open(source)?.resize(
+            max_width,
+            max_height,
+            image::imageops::FilterType::Triangle,
+        );
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(
+            std::fs::File::create(&cached)?,
+            JPEG_QUALITY,
+        );
+        encoder.encode_image(&resized.to_rgb8())?;
+        log::debug!(
+            "Prepared the native wallpaper in {}ms ({}x{} -> {}x{})",
+            started.elapsed().as_millis(),
+            resized.width(),
+            resized.height(),
+            max_width,
+            max_height
+        );
+
+        // keep a few copies around: alternating between wallpapers must not re-encode the
+        // original every single time, so only the oldest ones are dropped
+        prune_cache(&folder, &cached, CACHE_KEEP_FILES);
+
+        Ok(cached)
     }
 
     fn restore(&mut self) -> Result<()> {

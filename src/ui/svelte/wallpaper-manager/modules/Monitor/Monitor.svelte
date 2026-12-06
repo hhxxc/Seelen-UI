@@ -1,10 +1,10 @@
 <script lang="ts">
   import { invoke, SeelenCommand } from "@seelen-ui/lib";
-  import { type PhysicalMonitor, WallpaperKind } from "@seelen-ui/lib/types";
+  import { type Color, type PhysicalMonitor, WallpaperKind } from "@seelen-ui/lib/types";
   import { Wallpaper } from "libs/ui/svelte/components/Wallpaper";
   import { gState } from "../../state.svelte.ts";
   import { t } from "../../i18n/index.ts";
-  import { extractAccentColorFromSrc } from "../accentExtractor.ts";
+  import { extractAccentColorFromSrc, isSameAccentColor } from "../accentExtractor.ts";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { monitors } from "libs/ui/svelte/runes/monitors.svelte.ts";
 
@@ -106,13 +106,38 @@
     return null;
   });
 
+  // last color sent to the OS: re-applying a visually identical one only makes explorer, the
+  // dwm and every app repaint (the command broadcasts a system-wide setting change)
+  let lastAccentColor: Color | null = null;
+  /**
+   * Applying the accent rewrites the registry and broadcasts WM_SETTINGCHANGE: the shell, the
+   * dwm and every app repaint, which froze the whole desktop (measured 50-300 ms of dropped
+   * frames, mouse included) every time a wallpaper was switched. Two guards keep that repaint
+   * out of the way: the wallpaper has to settle first, and two applies cannot happen close to
+   * each other, so browsing through wallpapers costs at most one system-wide repaint.
+   */
+  const ACCENT_SETTLE_MS = 6000;
+  const ACCENT_COOLDOWN_MS = 10 * 60 * 1000;
+  let accentTimeout: ReturnType<typeof setTimeout> | undefined;
+  let lastAccentAppliedAt = 0;
+
   $effect(() => {
-    if (!monitor.isPrimary || !accentFilename || !gState.settings.useAccentColor) return;
-    extractAccentColorFromSrc(convertFileSrc(accentFilename)).then((color) => {
-      if (color) {
+    const filename = accentFilename;
+    clearTimeout(accentTimeout);
+    if (!monitor.isPrimary || !filename || !gState.settings.useAccentColor) return;
+
+    const source = convertFileSrc(filename);
+    accentTimeout = setTimeout(() => {
+      extractAccentColorFromSrc(source).then((color) => {
+        if (!color || isSameAccentColor(lastAccentColor, color)) return;
+        if (Date.now() - lastAccentAppliedAt < ACCENT_COOLDOWN_MS) return;
+        lastAccentColor = color;
+        lastAccentAppliedAt = Date.now();
         invoke(SeelenCommand.SystemSetAccentColor, { color });
-      }
-    });
+      });
+    }, ACCENT_SETTLE_MS);
+
+    return () => clearTimeout(accentTimeout);
   });
 
   const pausedMessage = $derived(

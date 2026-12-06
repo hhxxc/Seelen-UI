@@ -18,7 +18,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     app::{emit_to_webviews, get_app_handle},
-    error::{Result, ResultLogExt},
+    error::Result,
     utils::{constants::SEELEN_COMMON, date_based_hex_id},
     widgets::permissions::{WidgetPerm, request_widget_permission},
 };
@@ -122,9 +122,15 @@ impl crate::tauri_handlers::Handlers {
                             .user_wallpapers_path()
                             .join(date_based_hex_id());
                         crate::get_tokio_handle().spawn(async move {
-                            Wallpaper::create_from_file(&path, &folder_to_store, true)
-                                .await
-                                .log_error();
+                            match Wallpaper::create_from_file(&path, &folder_to_store, true).await {
+                                Ok(wallpaper) => {
+                                    crate::resources::thumbnails::ensure_thumbnail_logged(
+                                        wallpaper,
+                                    )
+                                    .await;
+                                }
+                                Err(err) => log::error!("Failed to add the wallpaper: {err:?}"),
+                            }
                         });
                     }
                 }

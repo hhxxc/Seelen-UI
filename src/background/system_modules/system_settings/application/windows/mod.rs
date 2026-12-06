@@ -12,7 +12,7 @@ use windows::{
 use windows_core::IInspectable;
 use winreg::{
     RegKey, RegValue,
-    enums::{HKEY_CURRENT_USER, KEY_SET_VALUE, REG_BINARY},
+    enums::{HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_BINARY},
 };
 
 use crate::{
@@ -23,6 +23,10 @@ use crate::{
 
 const ACCENT_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
 const PERSONALIZE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+/// Accent colors closer than this in every channel are considered the same one. The color is
+/// extracted from the wallpaper, so unrelated wallpapers often land a couple of shades apart
+/// without being visually different.
+const ACCENT_CHANGE_TOLERANCE: u8 = 8;
 
 type EventCallback = Arc<dyn Fn(SystemSettingsSysEvent) + Send + Sync>;
 
@@ -92,10 +96,28 @@ impl SystemSettingsSystem for WindowsSystemSettings {
     }
 
     fn set_accent_color(&self, color: Color, palette: &UIColors) -> Result<()> {
-        let key =
-            RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(ACCENT_KEY, KEY_SET_VALUE)?;
+        let key = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(ACCENT_KEY, KEY_SET_VALUE | KEY_QUERY_VALUE)?;
         // Registry stores the accent color as 0xAABBGGRR
         let dword: u32 = u32::from_be_bytes([color.a, color.b, color.g, color.r]);
+
+        // The accent is derived from the current wallpaper, so every switch produces a slightly
+        // different color. Applying it rewrites the registry and broadcasts WM_SETTINGCHANGE,
+        // which makes explorer, the dwm and every app repaint: skip the ones that are visually
+        // the same color, they only cost a system-wide re-theme.
+        if let Ok(current) = key.get_value::<u32, _>("AccentColor") {
+            let [alpha, blue, green, red] = current.to_be_bytes();
+            let near = |a: u8, b: u8| a.abs_diff(b) <= ACCENT_CHANGE_TOLERANCE;
+            if near(alpha, color.a)
+                && near(red, color.r)
+                && near(green, color.g)
+                && near(blue, color.b)
+            {
+                log::debug!("Native accent color is already the requested one, skipping");
+                return Ok(());
+            }
+        }
+
         key.set_value("AccentColor", &dword)?;
         key.set_value("AccentColorMenu", &dword)?;
         key.set_value("StartColorMenu", &dword)?;

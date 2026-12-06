@@ -14,6 +14,33 @@ const MIN_BRIGHTNESS = 0.25;
 type HSVColor = [number, number, number]; // [hue, saturation, value]
 
 // ----------------------
+// Deterministic randomness
+// ----------------------
+
+// k-means++ seeds its centroids randomly; with Math.random() the same wallpaper yields a
+// slightly different accent on every run, which used to re-apply (and broadcast) the system
+// accent color on every wallpaper switch even when nothing had really changed.
+function hashString(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ----------------------
 // Color space conversion
 // ----------------------
 
@@ -139,11 +166,12 @@ function performKMeansClustering(
   pixels: HSVColor[],
   clusterCount: number,
   iterations: number,
+  random: () => number,
 ): HSVColor[] {
   if (pixels.length === 0) return [];
 
   // --- K-means++ initialization ---
-  const centroids: HSVColor[] = [pixels[Math.floor(Math.random() * pixels.length)]!];
+  const centroids: HSVColor[] = [pixels[Math.floor(random() * pixels.length)]!];
 
   while (centroids.length < clusterCount) {
     const distances = pixels.map((pixel) =>
@@ -151,7 +179,7 @@ function performKMeansClustering(
     );
 
     const totalDistance = distances.reduce((sum, value) => sum + value, 0);
-    let randomValue = Math.random() * totalDistance;
+    let randomValue = random() * totalDistance;
 
     for (let i = 0; i < pixels.length; i++) {
       randomValue -= distances[i]!;
@@ -266,6 +294,7 @@ function selectBestAccentColor(centroids: HSVColor[]): Color {
 
 export function extractAccentColorFromElement(
   element: HTMLImageElement | HTMLVideoElement,
+  seed = 0,
 ): Color | null {
   const canvas = document.createElement("canvas");
   canvas.width = CANVAS_SIZE;
@@ -284,24 +313,126 @@ export function extractAccentColorFromElement(
 
   const imageData = context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
+  return pickAccentColor(imageData, seed);
+}
+
+function pickAccentColor(imageData: ImageData, seed: number): Color | null {
   const sampledPixels = sampleRelevantPixels(imageData);
   if (sampledPixels.length === 0) return null;
 
-  const centroids = performKMeansClustering(sampledPixels, CLUSTER_COUNT, KMEANS_ITERATIONS);
+  const centroids = performKMeansClustering(
+    sampledPixels,
+    CLUSTER_COUNT,
+    KMEANS_ITERATIONS,
+    seededRandom(seed),
+  );
 
   if (centroids.length === 0) return null;
 
   return selectBestAccentColor(centroids);
 }
 
-export function extractAccentColorFromSrc(source: string): Promise<Color | null> {
-  return new Promise((resolve) => {
+function loadImage(source: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
     const image = new Image();
     image.crossOrigin = "anonymous";
-    image.onload = () => {
-      resolve(extractAccentColorFromElement(image));
-    };
-    image.onerror = () => resolve(null);
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Failed to load the wallpaper image"));
     image.src = source;
   });
+}
+
+// Downscaling through createImageBitmap() happens on the image decoder thread, so a 4K/7K
+// wallpaper never blocks the UI thread with a full-size drawImage (that was the other half of
+// the freeze on wallpaper switches). Decoding straight from the blob lets chromium downscale
+// while decoding, avoiding a full-size decode altogether. Results are memoized per source:
+// switching back to an already seen wallpaper costs nothing at all.
+const accentColorCache = new Map<string, Color | null>();
+const pendingAccentColors = new Map<string, Promise<Color | null>>();
+
+const RESIZE_OPTIONS: ImageBitmapOptions = {
+  resizeWidth: CANVAS_SIZE,
+  resizeHeight: CANVAS_SIZE,
+  resizeQuality: "low",
+};
+
+// the asset protocol may reject fetch() (cross origin), in which case an <img> is used instead
+let assetsAreFetchable = true;
+
+function sampleBitmap(bitmap: ImageBitmap, seed: number): Color | null {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = CANVAS_SIZE;
+    canvas.height = CANVAS_SIZE;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.imageSmoothingEnabled = false;
+    context.drawImage(bitmap, 0, 0);
+    return pickAccentColor(context.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE), seed);
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function fetchScaledBitmap(source: string): Promise<ImageBitmap | null> {
+  if (!assetsAreFetchable) return null;
+  try {
+    const response = await fetch(source);
+    if (!response.ok) {
+      assetsAreFetchable = false;
+      return null;
+    }
+    return await createImageBitmap(await response.blob(), RESIZE_OPTIONS);
+  } catch {
+    assetsAreFetchable = false;
+    return null;
+  }
+}
+
+async function computeAccentColor(source: string): Promise<Color | null> {
+  const seed = hashString(source);
+
+  const fetched = await fetchScaledBitmap(source);
+  if (fetched) {
+    return sampleBitmap(fetched, seed);
+  }
+
+  const image = await loadImage(source);
+  const bitmap = await createImageBitmap(image, RESIZE_OPTIONS).catch(() => null);
+  if (bitmap) {
+    return sampleBitmap(bitmap, seed);
+  }
+
+  return extractAccentColorFromElement(image, seed);
+}
+
+export function extractAccentColorFromSrc(source: string): Promise<Color | null> {
+  if (accentColorCache.has(source)) {
+    return Promise.resolve(accentColorCache.get(source)!);
+  }
+
+  let pending = pendingAccentColors.get(source);
+  if (!pending) {
+    pending = computeAccentColor(source)
+      .catch(() => null)
+      .then((color) => {
+        accentColorCache.set(source, color);
+        pendingAccentColors.delete(source);
+        return color;
+      });
+    pendingAccentColors.set(source, pending);
+  }
+
+  return pending;
+}
+
+/** True when both colors are visually the same one (used to avoid re-applying the accent). */
+export function isSameAccentColor(a: Color | null, b: Color | null): boolean {
+  if (!a || !b) return false;
+  const tolerance = 8;
+  return (
+    Math.abs(a.r - b.r) <= tolerance &&
+    Math.abs(a.g - b.g) <= tolerance &&
+    Math.abs(a.b - b.b) <= tolerance
+  );
 }

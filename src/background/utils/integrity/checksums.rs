@@ -1,8 +1,8 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use futures::StreamExt;
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
-use slu_utils::checksums::{CheckSums, calculate_sha256};
+use slu_utils::checksums::{CheckSums, Diff, calculate_sha256};
 
 use crate::error::Result;
 
@@ -79,13 +79,95 @@ async fn validate_directory_checksums(base_path: &Path, checksums_path: &Path) -
     }
 
     let diffs = expected_checksums.compare(&actual_checksums);
-    if !diffs.is_empty() {
-        log::error!("Checksums mismatch: {:#?}", diffs);
-        return Err("Checksums does not match".into());
+    if diffs.is_empty() {
+        log::trace!("All Checksums validated successfully");
+        return Ok(());
     }
 
-    log::trace!("All Checksums validated successfully");
+    // PATCH (local fork): a copy made with `cp -r static <install>/static` lands one level too
+    // deep, leaving a `static/static/...` duplicate next to the real files. Those are never read
+    // by the app, and failing the setup over them used to block the whole startup behind a modal
+    // dialog, so they are removed instead (the folder they leave empty is pruned too).
+    //
+    // Only that shape is healed on purpose: any other unexpected file means the manifest is out of
+    // date with the folder, and deleting it could remove a resource the app actually needs.
+    let (leftovers, damaged): (Vec<_>, Vec<_>) = diffs
+        .into_iter()
+        .partition(|(kind, path)| kind == &Diff::Extra && is_duplicated_root(path));
+
+    if !leftovers.is_empty() {
+        let paths = leftovers
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect::<Vec<_>>();
+        remove_stale_files(root, base_path, paths).await?;
+        if damaged.is_empty() {
+            log::info!("Bundle files integrity validated after removing the stale files");
+            return Ok(());
+        }
+    }
+
+    log::error!("Checksums mismatch: {:#?}", damaged);
+    Err("Checksums does not match".into())
+}
+
+/// `static/static/...` or `dist/dist/...`: a whole folder copied over itself.
+fn is_duplicated_root(relative: &Path) -> bool {
+    let mut components = relative
+        .components()
+        .filter_map(|part| part.as_os_str().to_str());
+    matches!(components.next(), Some("static" | "dist"))
+        && matches!(components.next(), Some("static" | "dist"))
+}
+
+/// Deletes the files of `paths` (relative to `root`) and the folders they leave empty.
+async fn remove_stale_files(root: &Path, static_path: &Path, paths: Vec<PathBuf>) -> Result<()> {
+    let root = root.to_path_buf();
+    let static_path = static_path.to_path_buf();
+
+    tokio::task::spawn_blocking(move || {
+        let mut removed = 0usize;
+        for relative in paths {
+            let target = root.join(&relative);
+            // only ever touch what lives inside the static folder
+            if !target.starts_with(&static_path) || !target.is_file() {
+                continue;
+            }
+            match std::fs::remove_file(&target) {
+                Ok(()) => {
+                    removed += 1;
+                    log::debug!("Removed stale bundle file: {}", relative.display());
+                    prune_empty_folders(target.parent(), &static_path);
+                }
+                Err(err) => log::warn!(
+                    "Failed to remove the stale bundle file {}: {err:?}",
+                    relative.display()
+                ),
+            }
+        }
+        log::info!("Removed {removed} stale bundle file(s)");
+        removed
+    })
+    .await
+    .map_err(|err| format!("Stale bundle files cleanup task failed: {err}"))?;
+
     Ok(())
+}
+
+/// Removes the parents of a deleted file while they are empty, up to the `static` root.
+fn prune_empty_folders(mut folder: Option<&Path>, static_path: &Path) {
+    while let Some(current) = folder {
+        if current == static_path || !current.starts_with(static_path) {
+            return;
+        }
+        let is_empty = std::fs::read_dir(current)
+            .map(|mut entries| entries.next().is_none())
+            .unwrap_or(false);
+        if !is_empty || std::fs::remove_dir(current).is_err() {
+            return;
+        }
+        folder = current.parent();
+    }
 }
 
 pub fn show_bundle_integrity_dialog(app: &tauri::AppHandle) {

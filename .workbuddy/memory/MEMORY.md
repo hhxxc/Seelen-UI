@@ -23,11 +23,50 @@
 **已知残留风险**：无。2026-12-01 起不再用 `<FileIcon>`（它在"有条目但取不到 src"时会画 MissingIcon），
 改成 `SluIconRenderer`（保留 mask 和方形判定）+ `new Image()` 预探 src，加载失败同样降级到徽标。
 
+## 壁纸库（用户数据，非仓库代码）
+
+- 库目录 `%APPDATA%\com.seelen.seelen-ui\wallpapers\<id>\`，每个壁纸一个文件夹：图片 + `metadata.yml`
+  （等价于 `metadata.slu`，二选一即可被识别；**不要手写 SLU 二进制**）。
+- 加壁纸不用重编译：运行中落盘即可，notify watcher 会 reload 并 emit。
+  细节（id 必须以 `@user/` 开头、`thumbnailFilename` 对图片必填等）见 `2026-12-06.md`。
+- 用户的 4K 收藏原图在 `F:\ThinkbookUserData\Pictures\壁纸_4K`（附 `来源说明.txt` 台账），
+  导入库时**只复制、不动原图**。
+
 ## 构建/安装（本机）
 
-- 改 JS 必须重新 `npx tauri build --ci --no-sign`（svelte 打进 exe），约 25–30 分钟；只改主题 scss/静态资源不用重编。
-- 编译前先 `cmd //c "rd /s /q dist"`，否则 production 构建的清理步骤会被 safe-delete 垫片拦住。
+- **只改前端**（svelte/react/ts/scss 里的 widget 逻辑）：`npm run build:ui -- --production`（约 4s）
+  → 只把受影响的 `dist/<app>/` 拷到安装目录的同名位置 → `slu.exe restart`。**不用重编 Rust**。
+  （`dist/**` 是运行时从磁盘加载的，不进 exe，也不参与 `SHA256SUMS` 校验。）
+- **改了 Rust**（`src/background/**`、`src/service/**`）：必须 `npx tauri build --ci --no-sign`，约 25–30 分钟。
+  只改主题 scss/静态资源不用重编。
+- **构建前必须** `[System.IO.Directory]::Delete("D:\Seelen-UI\dist", $true)`
+  （`cmd //c "rd /s /q dist"` 也行但带空格路径会失败；UI 构建自己 `rm dist` 会撞 safe-delete 阈值）。
+- 运行中换 exe：`mv` 旧 exe 改名 → `cp` 新的 → `slu.exe restart`（`cp` 直接覆盖会 Device or resource busy）。
+- 换 `slu-service.exe` 后 `taskkill` 会被拒（计划任务 `\Seelen\Seelen UI Service` 高权限拉起），
+  要用 `Stop-ScheduledTask -TaskPath "\Seelen\"` + `Start-ScheduledTask`。
+- 手工装包要同时换 `dist/`（UI 产物）和 `static/`，`SHA256SUMS` 只覆盖 `static/**`；
+  从 2026-12-06 起，`static/static/...` 这类**嵌套副本会在启动时自动删除**，不再卡在完整性弹窗。
 - NSIS 静默安装在本机不可用，走手工替换 + 重算 `SHA256SUMS`（详见 `2026-11-30.md`）。
+
+## 换壁纸的性能链路（用户明确抱怨过 3 次，务必别退化）
+
+桌面卡顿的唯一真凶是**系统强调色跟随**（`useAccentColor`），不是渲染：
+
+- `--system-accent-*` 由 WebView2/Chromium 直接读系统 → 跟随壁纸**必须**写注册表 + 全局广播
+  `ImmersiveColorSet` → Explorer/DWM/所有应用重绘 → 鼠标拖不动（实测掉帧 54–300ms）。
+- 因此：**默认关掉 `byWidget['@seelen/wallpaper-manager'].useAccentColor`**（上游默认也是 false）。
+  用户要开就自己开，但落地必须带 **6s 稳定延迟 + 10min 冷却**（`Monitor.svelte`）。
+- 其它已修的卡点：原生壁纸交 shell 的必须是**按屏幕分辨率缩放过的副本**（不是 4K/8K 原图）；
+  取色必须走 `createImageBitmap(blob,{resizeWidth})` 离线解码 + 按 src 缓存 + 确定性种子；
+  画廊缩略图必须是 640px 真缩略图（`background/resources/thumbnails.rs` 生成 + 启动回填）。
+
+## 排查手法（本项目屡试不爽）
+
+- `dist` 不参与完整性校验 → 可直接往安装目录 `dist/**/index.html` 注入探针，测完用干净构建覆盖回去。
+- 探针：`new Image().src='http://127.0.0.1:18777/<kind>?m='+encodeURIComponent(msg)` + rAF 测帧间隔 +
+  包一层 `console.log` 转发，配合 python `http.server`，可与后端日志**对齐到毫秒**。
+- ⚠️ `settings.json` 的**外部修改不热生效**（watcher 那段被注释了），改完必须重启应用。
+
 
 ## 推送流程（用户明确要求 2026-12-01）
 

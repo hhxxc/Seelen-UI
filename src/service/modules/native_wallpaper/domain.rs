@@ -19,6 +19,9 @@ pub trait NativeWallpaperSystem: Sized {
     /// The current configuration, `by_monitor` being the current `wallpapers()`.
     fn snapshot(&self, by_monitor: Vec<(String, String)>) -> Result<OriginalWallpaper>;
 
+    /// Size in physical pixels of the biggest attached monitor, `None` when unknown.
+    fn largest_monitor_size(&self) -> Result<Option<(u32, u32)>>;
+
     /// Sets `path` on all the monitors, filling them.
     fn set_filled_wallpaper(&self, path: &str) -> Result<()>;
 

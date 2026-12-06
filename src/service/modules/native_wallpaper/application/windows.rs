@@ -84,6 +84,32 @@ impl NativeWallpaperSystem for WindowsNativeWallpaper {
             .collect())
     }
 
+    fn largest_monitor_size(&self) -> Result<Option<(u32, u32)>> {
+        let api = self.api()?;
+        let count = unsafe { api.GetMonitorDevicePathCount() }.unwrap_or_default();
+        let mut largest: Option<(u32, u32)> = None;
+        for index in 0..count {
+            let Some(monitor) = (unsafe { api.GetMonitorDevicePathAt(index) }).ok() else {
+                continue;
+            };
+            let monitor = take_pwstr(monitor);
+            let monitor_w = WindowsString::from_str(&monitor);
+            // known but detached monitors fail here
+            let Ok(rect) = (unsafe { api.GetMonitorRECT(monitor_w.as_pcwstr()) }) else {
+                continue;
+            };
+            let width = rect.right.saturating_sub(rect.left).max(0) as u32;
+            let height = rect.bottom.saturating_sub(rect.top).max(0) as u32;
+            if width == 0 || height == 0 {
+                continue;
+            }
+            if largest.is_none_or(|(w, h)| width.saturating_mul(height) > w.saturating_mul(h)) {
+                largest = Some((width, height));
+            }
+        }
+        Ok(largest)
+    }
+
     fn snapshot(&self, by_monitor: Vec<(String, String)>) -> Result<OriginalWallpaper> {
         let api = self.api()?;
         Ok(OriginalWallpaper {

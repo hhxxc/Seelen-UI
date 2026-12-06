@@ -11,6 +11,21 @@
 
 ### features
 
+- startup: files of the bundled `static` folder that are not part of the install manifest (a leftover `static/static`
+  copy from a manual install, for example) are removed automatically instead of failing the files integrity check, which
+  used to block the whole startup behind a modal dialog.
+- wallpaper manager: the native Windows wallpaper is now applied from a copy scaled to the screen resolution instead of
+  the original file, so explorer no longer has to decode a 4K/8K image on every wallpaper change. The scaled copies are
+  cached and reused.
+- wallpaper manager: the accent color is now extracted off the UI thread (downscaled decoding), the result is cached per
+  wallpaper and deterministic, so switching wallpapers no longer blocks the widget while a 30 MP image is decoded.
+- wallpaper manager: the system accent color is applied once the wallpaper settles instead of on every change, and at
+  most once every 10 minutes. Writing it broadcasts a system wide setting change, which makes explorer, the dwm and
+  every app repaint (measured 50-300 ms of dropped frames, mouse included).
+- wallpaper manager: local wallpapers get a real thumbnail (640 px) generated for them, so the wallpaper gallery no
+  longer decodes the full size image of every wallpaper.
+- settings: the window is shown even when the backend initialization does not finish in time, instead of staying
+  invisible forever (a later trigger would only re-focus that invisible window).
 - dock: new "On Workspace" unpinned items visibility, showing only the windows of the active workspace of the dock's
   monitor.
 - task switcher: option to show only the apps of the active workspace.

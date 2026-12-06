@@ -49,6 +49,7 @@ define_app_errors!(
     TimeOffset(time::error::IndeterminateOffset);
     Positioning(positioning::error::Error);
     CrossbeamRecv(crossbeam_channel::RecvError);
+    Image(image::ImageError);
 );
 
 impl std::fmt::Debug for ServiceError {

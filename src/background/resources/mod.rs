@@ -3,6 +3,7 @@ pub mod commands;
 mod emitters;
 pub mod icon_extractor;
 mod system_icon_pack;
+pub mod thumbnails;
 pub mod user_icon_pack;
 
 use std::{
@@ -71,6 +72,8 @@ impl ResourceManager {
         crate::measure!("Widgets", self.load_all_of_type(ResourceKind::Widget, true).await).log_error();
         crate::measure!("Wallpapers", self.load_all_of_type(ResourceKind::Wallpaper, true).await).log_error();
         crate::measure!("IconPacks", self.load_all_of_type(ResourceKind::IconPack, true).await).log_error(); */
+
+        thumbnails::spawn_missing_thumbnails();
     }
 
     /// Returns the id of the resource that was loaded, if any (e.g. a deprecated theme
