@@ -54,11 +54,26 @@
 
 - `--system-accent-*` 由 WebView2/Chromium 直接读系统 → 跟随壁纸**必须**写注册表 + 全局广播
   `ImmersiveColorSet` → Explorer/DWM/所有应用重绘 → 鼠标拖不动（实测掉帧 54–300ms）。
-- 因此：**默认关掉 `byWidget['@seelen/wallpaper-manager'].useAccentColor`**（上游默认也是 false）。
-  用户要开就自己开，但落地必须带 **6s 稳定延迟 + 10min 冷却**（`Monitor.svelte`）。
+- ✅ **2026-12-07 已改成"只改 Seelen 内部"**：`useAccentColor` 现在只把取色结果发给 Seelen 自己的组件
+  （新命令 `SystemSetWallpaperAccentColor` + 事件 `wallpaper::accent-changed`），
+  **完全不写 Windows 强调色** → 切换壁纸零掉帧，系统色 `#7B5426` 全程不变。
+  组件侧壁纸色优先、系统色兜底（`theming.ts`）。**6s 延迟 + 10min 冷却已删**（它们只为压制系统广播）。
 - 其它已修的卡点：原生壁纸交 shell 的必须是**按屏幕分辨率缩放过的副本**（不是 4K/8K 原图）；
   取色必须走 `createImageBitmap(blob,{resizeWidth})` 离线解码 + 按 src 缓存 + 确定性种子；
   画廊缩略图必须是 640px 真缩略图（`background/resources/thumbnails.rs` 生成 + 启动回填）。
+
+### 壁纸集合的坑（`slu wallpaper next` 不换图的真正原因）
+
+- `settings.json` → `byWidget["@seelen/wallpaper-manager"].defaultCollection` 指向哪个集合，
+  `next/prev` 就在哪个集合里轮播。**集合只有 1 张 = 永远不换图**。
+- 在设置页"启用"某张壁纸资源时，后端会**自动建一个 hidden 的单壁纸集合**并把 `default_collection` 指过去
+  （`src/background/resources/mod.rs`）→ 用户随手点一张壁纸，`next/prev` 就废了。
+  想轮播得自己建多壁纸集合并指向它。
+- 库里有几张壁纸就建几个成员的集合（本机当前 9 张，集合 id `75cc5941-…`，可见）。
+- ⚠️ **壁纸主色可能和系统强调色撞色**（`a980b709` 取出来正好是 `#7B5426`），
+  看起来像"回落到系统色"，其实是壁纸自己的颜色 —— 判断"是否回落"要看**后端 accent 是不是 null**，
+  不能只看 CSS 变量的颜色。
+
 
 ## 排查手法（本项目屡试不爽）
 
@@ -80,6 +95,12 @@
 - 扫描范围：`origin/master..local-fork`（fork 独有改动 = 我们推上去的全部内容）+ 工作区 + 未跟踪；
   上游官方历史不重复审。当前基线：47 提交 / 419 blob，HIGH = 0。
   MED 只剩两类误报：`lan-ip` 命中 package.json 里的版本号（10.x.y），可用 `\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b` 收紧。
+- ⚠️ **本机 GitHub 直连不通**（github.com:443 TCP 失败，国内站点正常）。
+  代理端口是**变的**，别记死：本地 `9696` / `7890` / 路由器上的代理全挂时，
+  clash-verge 的 mihomo 实际监听在 **`127.0.0.1:45097`**（2026-12-07 实测有效）。
+  找法：`Get-NetTCPConnection -State Listen` 按 `verge-mihomo`/`clash-verge` 的 PID 反查端口，
+  再 `git -c http.proxy=http://127.0.0.1:<port> ls-remote` 试。**用 `-c` 临时指定，别写进 git config。**
+
 - 推送后确认：`git ls-remote --heads fork refs/heads/fork-patches` 要和本地 HEAD 一致。
 
 ## 格式化/校验
