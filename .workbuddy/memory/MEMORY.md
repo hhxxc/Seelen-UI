@@ -69,10 +69,12 @@
 - 在设置页"启用"某张壁纸资源时，后端会**自动建一个 hidden 的单壁纸集合**并把 `default_collection` 指过去
   （`src/background/resources/mod.rs`）→ 用户随手点一张壁纸，`next/prev` 就废了。
   想轮播得自己建多壁纸集合并指向它。
-- 库里有几张壁纸就建几个成员的集合（本机当前 9 张，集合 id `75cc5941-…`，可见）。
+- 库里有几张壁纸就建几个成员的集合（本机当前 8 张，集合 id `75cc5941-…`，可见）。
 - ⚠️ **壁纸主色可能和系统强调色撞色**（`a980b709` 取出来正好是 `#7B5426`），
   看起来像"回落到系统色"，其实是壁纸自己的颜色 —— 判断"是否回落"要看**后端 accent 是不是 null**，
   不能只看 CSS 变量的颜色。
+- 删除壁纸要走 `invoke("remove_resource", {kind:"Wallpaper", id})`（bundled widget 调用不弹权限框），
+  **它不会清理 `settings.json` 里的 `wallpaperCollections`** → 集合里的 id 要自己剔掉，否则悬空引用。
 
 
 ## 排查手法（本项目屡试不爽）
