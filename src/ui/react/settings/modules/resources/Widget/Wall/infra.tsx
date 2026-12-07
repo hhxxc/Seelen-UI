@@ -79,6 +79,7 @@ export function WallSettings() {
       <SettingsGroup>
         <SettingsOption
           label={<b>{t("wall.use_accent_color")}</b>}
+          description={t("wall.use_accent_color_description")}
           action={
             <Switch
               value={wall.useAccentColor}

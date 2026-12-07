@@ -1,4 +1,5 @@
 import { UIColors } from "../../system_state/ui_colors.ts";
+import { WallpaperAccent } from "../../system_state/wallpaper_accent.ts";
 import { RuntimeStyleSheet } from "../../utils/DOM.ts";
 import { Settings } from "../settings/mod.ts";
 import { ThemeList } from "./mod.ts";
@@ -25,8 +26,38 @@ export async function startThemingTool(): Promise<void> {
   registerPerformanceStyles();
   startDateCssVariables();
 
-  (await UIColors.getAsync()).setAsCssVariables();
-  await UIColors.onChange((colors) => colors.setAsCssVariables());
+  /**
+   * The accent of the widgets: the color extracted from the current wallpaper when there is one,
+   * the Windows accent otherwise.
+   *
+   * The wallpaper accent only lives inside Seelen: the Windows accent is never written, because
+   * that broadcasts a system wide setting change and makes explorer, the dwm and every app
+   * repaint. So the Windows accent is only a fallback, and it must not overwrite the wallpaper
+   * accent when the user changes it in the system settings.
+   */
+  let osColors = await UIColors.getAsync();
+  let wallpaperAccent: UIColors | null = null;
+
+  const applyAccentColors = (): void => {
+    (wallpaperAccent ?? osColors).setAsCssVariables();
+  };
+
+  await UIColors.onChange((colors) => {
+    osColors = colors;
+    applyAccentColors();
+  });
+
+  await WallpaperAccent.onChange((accent) => {
+    wallpaperAccent = accent.inner ? new UIColors(accent.inner) : null;
+    applyAccentColors();
+  });
+
+  const accent = await WallpaperAccent.getAsync();
+  if (accent.inner) {
+    wallpaperAccent = new UIColors(accent.inner);
+  }
+
+  applyAccentColors();
 
   themes.applyToDocument(settings.activeThemes, settings.byTheme);
 }

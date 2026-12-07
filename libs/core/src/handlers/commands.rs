@@ -301,6 +301,17 @@ slu_commands_declaration! {
     SystemSetAccentColor =
         @fallible()
         set_system_accent_color(color: Color),
+    // The accent color extracted from the current wallpaper, with its generated palette.
+    // `None` when no wallpaper accent is set.
+    SystemGetWallpaperAccentColor = get_wallpaper_accent_color() -> Option<UIColors>,
+    // Sets the accent color used by Seelen's own widgets. `None` clears it.
+    //
+    // This never touches the Windows accent: writing it broadcasts a system wide setting
+    // change that makes explorer, the dwm and every app repaint (measured 50-300 ms of
+    // dropped frames, mouse included).
+    SystemSetWallpaperAccentColor =
+        @fallible()
+        set_wallpaper_accent_color(color: Option<Color>),
     SystemGetDarkMode =
         @fallible()
         get_system_dark_mode() -> bool,

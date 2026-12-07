@@ -19,9 +19,9 @@
   cached and reused.
 - wallpaper manager: the accent color is now extracted off the UI thread (downscaled decoding), the result is cached per
   wallpaper and deterministic, so switching wallpapers no longer blocks the widget while a 30 MP image is decoded.
-- wallpaper manager: the system accent color is applied once the wallpaper settles instead of on every change, and at
-  most once every 10 minutes. Writing it broadcasts a system wide setting change, which makes explorer, the dwm and
-  every app repaint (measured 50-300 ms of dropped frames, mouse included).
+- wallpaper manager: the accent color extracted from the wallpaper is now applied to Seelen's own widgets only, the
+  Windows accent color is left untouched. Writing it broadcasts a system wide setting change, which makes explorer, the
+  dwm and every app repaint (measured 50-300 ms of dropped frames, mouse included).
 - wallpaper manager: local wallpapers get a real thumbnail (640 px) generated for them, so the wallpaper gallery no
   longer decodes the full size image of every wallpaper.
 - settings: the window is shown even when the backend initialization does not finish in time, instead of staying

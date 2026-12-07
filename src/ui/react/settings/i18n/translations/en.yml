@@ -371,6 +371,9 @@ wall:
   thumbnail_generation_complete: Thumbnail Generation Complete
   thumbnail_generation_finished: Thumbnail generation has finished successfully
   use_accent_color: Use wallpaper accent color
+  use_accent_color_description: >-
+    Seelen's own widgets use the accent color of the current wallpaper. The Windows accent
+    color is left untouched.
   wallpaper_collection: Wallpaper Collection
   wallpaper_settings: Wallpaper Settings
   wallpapers: Wallpapers

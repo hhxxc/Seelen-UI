@@ -109,6 +109,9 @@ slu_events_declaration! {
     StateWidgetsChanged(Vec<Widget>) as "widgets-changed",
     WidgetPermissionsChanged(HashMap<WidgetId, HashMap<WidgetPerm, WidgetPermState>>) as "widget::permissions-changed",
     StateWallpapersChanged(Vec<Wallpaper>) as "UserResources::wallpapers-changed",
+    // The accent color extracted from the current wallpaper, with its generated palette.
+    // `None` when no wallpaper accent is set.
+    WallpaperAccentChanged(Option<UIColors>) as "wallpaper::accent-changed",
 
     // system tray
     SystemTrayChanged(Vec<SysTrayIcon>) as "system-tray::changed",
