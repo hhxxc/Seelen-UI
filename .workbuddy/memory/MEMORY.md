@@ -112,3 +112,27 @@
   `https://plugins.dprint.dev/*.wasm`，社区插件（malva/markup/yaml）保持 `npm:`。详见 `2026-12-01.md`。
 - 不要试图用 `dprint.json` 的 `npmRegistry` 或 `.npmrc` 的 `@dprint:registry` 修——dprint 0.65 都不认。
 - `.workbuddy/**` 已在 dprint excludes 里，memory 日志不参与 markdown 重排。
+
+## 待办 / 已知未修（2026-12-07 立）
+
+1. **`fancy-toolbar/state/system.svelte.ts` 的 `THRESHOLD = 2`**：和 dock 那份一模一样的边带判定，
+   只判 Top/Bottom。当前工具栏是 `hideMode: Never`，所以没影响；**一旦给它开自动隐藏就会重演
+   "鼠标贴边不出来"**。修法照抄 dock：`band = round(8 * monitor.scaleFactor)`。
+2. **`weg/App.svelte` 用 `Widget.self.hide()/show()` 处理全屏窗口**：和灵动岛踩过的
+   "WebView2 隐藏后渲染进程挂起、之后事件全哑"同一类风险。判据：出现 **dock 彻底不响应、
+   只能重启 Seelen 才恢复** → 就是这个，不是阈值问题。修法照抄灵动岛：窗口保持 visible，
+   用 CSS / `data-widget-hidden` 收起来。
+
+已修备查（别再重复排查）：dock 的"贴边弹出"触发带原来只有 3 个物理像素（2560×1600@159% 下约 2 CSS px），
+`5dc3bc831` 已改成 `EDGE_BAND_CSS_PX = 8` × `scaleFactor`。注意 `PhysicalMonitor` 的 TS 字段是
+**`scaleFactor`** 不是 `scale_factor`。
+
+## 排查手法补充（2026-12-07）
+
+- **`PrintWindow(hwnd, hdc, PW_RENDERFULLCONTENT)` 对 WebView2 的 layered 窗口返回全白**，验证"到底有没有画出来"
+  必须用 `PIL.ImageGrab.grab(bbox, all_screens=True)` 截真实屏幕。
+- 判断"看不见是窗口状态问题还是渲染问题"：查 `WS_EX_TOPMOST/TRANSPARENT/LAYERED`、
+  `DwmGetWindowAttribute(DWMWA_CLOAKED)`、`GetLayeredWindowAttributes`（dock 正常态是
+  ex=`0x080c0038`、alpha=255、cloaked=0）。
+- 探针可以直接读 DOM 几何：`#root` 的 `getBoundingClientRect` + `getComputedStyle().transform`、
+  `.taskbar` 的 class、`.weg-items` 子元素数 —— 比猜 CSS 快得多。
