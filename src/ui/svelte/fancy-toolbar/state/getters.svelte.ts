@@ -27,6 +27,13 @@ Settings.onChange((s) => (settings.value = s));
 export const interactables = lazyRune(() => invoke(SeelenCommand.GetUserAppWindows));
 subscribe(SeelenEvent.UserAppWindowsChanged, interactables.setByPayload);
 
+export const notifications = lazyRune(() => invoke(SeelenCommand.GetNotifications));
+subscribe(SeelenEvent.Notifications, notifications.setByPayload);
+
+/** the icons of the notification area, WeChat switches its own image when it has unread messages */
+export const trayIcons = lazyRune(() => invoke(SeelenCommand.GetSystemTrayIcons));
+subscribe(SeelenEvent.SystemTrayChanged, trayIcons.setByPayload);
+
 export const windowsColors = lazyRune<Record<string, UserAppWindowColors>>(
   () => invoke(SeelenCommand.GetUserAppWindowsColors),
 );
@@ -64,6 +71,8 @@ await Promise.all([
   mousePos.init(),
   settings.init(),
   interactables.init(),
+  notifications.init(),
+  trayIcons.init(),
   windowsColors.init(),
   focused.init(),
   widgetStatuses.init(),

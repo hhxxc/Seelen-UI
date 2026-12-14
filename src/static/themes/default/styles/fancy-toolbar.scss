@@ -78,3 +78,37 @@
     background-color: var(--slu-std-ui-pressed-overlay);
   }
 }
+
+/* Marks the WeChat tray icon while it has an unread message: a red badge on the top-right corner of
+   the glyph, the unread idiom used by macOS, phones and the Windows 11 taskbar badges. The tray
+   plugin only tags the button (`--tb-tray-weixin`), the toolbar state sets `data-weixin-unread` on
+   the document, and the badge itself lives here so a theme can tune it.
+   It is steady (no blinking), never touches the masked glyph (an opacity/filter blink on the button
+   dropped its mask and flashed a black block) and stays inside the button padding, so the bar never
+   clips it (a ring around the button overflowed the bar and showed up as two broken brackets). */
+.ft-bar button[style*="--tb-tray-weixin"] {
+  --ft-unread-badge: min(5px, calc(var(--item-padding) * 1.25));
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    /* centered on the glyph corner, pulled 1px inwards so the cut-out stays inside the padding */
+    top: calc(var(--item-padding) - var(--ft-unread-badge) / 2 + 1px);
+    right: calc(var(--item-padding) - var(--ft-unread-badge) / 2 + 1px);
+    width: var(--ft-unread-badge);
+    height: var(--ft-unread-badge);
+    border-radius: var(--radius-full);
+    background-color: var(--color-red-600);
+    /* cut the badge out of the glyph so it stays readable on any icon color */
+    box-shadow: 0 0 0 1.5px var(--slu-std-bg-color);
+    opacity: 0;
+    scale: 0.4;
+    transition: opacity 200ms ease, scale 200ms ease;
+  }
+}
+
+:root[data-weixin-unread] .ft-bar button[style*="--tb-tray-weixin"]::after {
+  opacity: 1;
+  scale: 1;
+}

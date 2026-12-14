@@ -27,8 +27,16 @@ const items = trayIcons
         action: "RightClick",
       })`;
 
+    // WeChat reports new messages through a toast, never through its (hidden) window. The plugin
+    // only tags the button with `--tb-tray-weixin`; the toolbar state sets `data-weixin-unread` on
+    // the document while there is an unread message and the theme marks the tagged button then.
+    const isWeixin = /weixin|wechat|微信/i.test(
+      (icon.executablePath || "") + "|" + (icon.tooltip || ""),
+    );
+
     return Button({
       tooltip: icon.tooltip,
+      style: isWeixin ? { "--tb-tray-weixin": "true" } : {},
       onClick,
       onDoubleClick,
       onAuxClick,
