@@ -2,10 +2,12 @@ mod apps_config;
 mod performance;
 mod settings;
 mod toolbar_items;
+mod wallpaper_import;
 mod weg_items;
 
 pub use performance::PERFORMANCE_MODE;
 pub use toolbar_items::TOOLBAR_ITEMS_MANAGER;
+pub use wallpaper_import::initialize_wallpaper_import;
 pub use weg_items::WEG_ITEMS_MANAGER;
 
 use arc_swap::ArcSwap;

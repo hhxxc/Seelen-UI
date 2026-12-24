@@ -28,7 +28,7 @@ use self::application::BUNDLED_SETTINGS_BY_APP;
 pub use self::{
     application::{
         AppSettings, FULL_STATE, PERFORMANCE_MODE, StateManager, TOOLBAR_ITEMS_MANAGER,
-        WEG_ITEMS_MANAGER, initialize_user_resources_watcher,
+        WEG_ITEMS_MANAGER, initialize_user_resources_watcher, initialize_wallpaper_import,
     },
     domain::StateEvent,
 };

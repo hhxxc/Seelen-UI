@@ -11,7 +11,9 @@ use crate::{
     platform::{self, startup},
     resources::RESOURCES,
     session::reemit_session,
-    state::{AppSettings, FULL_STATE, initialize_user_resources_watcher},
+    state::{
+        AppSettings, FULL_STATE, initialize_user_resources_watcher, initialize_wallpaper_import,
+    },
     system_modules::{
         clipboard::init_clipboard_manager, start::StartMenuManager, user::reemit_user,
     },
@@ -100,6 +102,7 @@ impl SeelenUI {
         start_discord_rpc()?;
 
         initialize_user_resources_watcher()?;
+        initialize_wallpaper_import();
 
         let widgets = RESOURCES.widgets();
         let widget_refs: Vec<_> = widgets.iter().map(|w| w.as_ref()).collect();
