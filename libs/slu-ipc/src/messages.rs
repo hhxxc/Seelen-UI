@@ -15,13 +15,15 @@ use crate::{
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum IpcResponse {
     Success,
+    /// Success carrying text output for the client to print (e.g. `slu event list`).
+    Data(String),
     Err(String),
 }
 
 impl IpcResponse {
     pub fn ok(self) -> Result<()> {
         match self {
-            IpcResponse::Success => Ok(()),
+            IpcResponse::Success | IpcResponse::Data(_) => Ok(()),
             IpcResponse::Err(err) => Err(Error::IpcResponse(err)),
         }
     }
@@ -206,7 +208,8 @@ pub struct TrayIconPatch {
     pub guid: Option<uuid::Uuid>,
     /// `NIF_TIP`, an empty string clears the tooltip.
     pub tooltip: Option<String>,
-    /// `NIF_ICON` with a non null `HICON`.
+    /// `NIF_ICON`. `Some(0)` is a null `HICON`: the icon was cleared, apps alternate
+    /// it with their icon to blink it.
     pub icon_handle: Option<isize>,
     /// `NIF_MESSAGE`
     pub callback_message: Option<u32>,

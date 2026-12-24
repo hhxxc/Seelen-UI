@@ -65,6 +65,8 @@ fn get_manager() -> &'static SystemTrayManager {
                     let _ = tx.send(());
                 }
             }
+            // stored by the manager, nothing changes for the webviews
+            SystemTrayEvent::VersionNegotiated { .. } => {}
         });
     });
     SystemTrayManager::instance()

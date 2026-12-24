@@ -9,7 +9,10 @@ import { NavLink } from "react-router";
 import cs from "../infra.module.css";
 
 import { settings } from "../../../state/mod.ts";
-import { themes, widgets } from "../../../state/resources.ts";
+import { runningSeasonEvent, themes, widgets } from "../../../state/resources.ts";
+import { SeasonEventNotice } from "../SeasonEventNotice.tsx";
+
+const DEFAULT_THEME = "@default/theme" as ThemeId;
 
 function setActiveThemes(payload: ThemeId[]) {
   const active = new Set(payload);
@@ -29,8 +32,12 @@ export function ThemesView() {
   const activeIds = settings.value.activeThemes;
   const { t, i18n } = useTranslation();
   const [search, setSearch] = useState("");
+  const locked = !!runningSeasonEvent.value;
 
   function toggleTheme(themeId: ThemeId) {
+    if (locked) {
+      return;
+    }
     if (activeIds.includes(themeId)) {
       setActiveThemes(activeIds.filter((x) => x !== themeId));
     } else {
@@ -38,8 +45,16 @@ export function ThemesView() {
     }
   }
 
-  function onReorder(themes: ThemeId[]) {
-    setActiveThemes(themes);
+  // Stored order is lowest -> highest priority (later themes override earlier ones) with the
+  // default theme always first (base), but the UI shows highest priority on top and keeps the
+  // base pinned at the bottom.
+  const reorderableIds = activeIds.filter((x) => x !== DEFAULT_THEME).toReversed();
+
+  function onReorder(displayed: ThemeId[]) {
+    if (locked) {
+      return;
+    }
+    setActiveThemes([DEFAULT_THEME, ...displayed.toReversed()]);
   }
 
   const allFiltered = search
@@ -50,16 +65,19 @@ export function ThemesView() {
     )
     : themes.value;
 
+  let baseTheme: Theme | undefined;
   const disabled: Theme[] = [];
   const enabled: Theme[] = [];
   for (const theme of allFiltered) {
-    if (activeIds.includes(theme.id)) {
+    if (theme.id === DEFAULT_THEME) {
+      baseTheme = theme;
+    } else if (activeIds.includes(theme.id)) {
       enabled.push(theme);
     } else {
       disabled.push(theme);
     }
   }
-  enabled.sort((a, b) => activeIds.indexOf(a.id) - activeIds.indexOf(b.id));
+  enabled.sort((a, b) => reorderableIds.indexOf(a.id) - reorderableIds.indexOf(b.id));
 
   return (
     <>
@@ -69,21 +87,32 @@ export function ThemesView() {
         onSearch={setSearch}
       />
 
+      <SeasonEventNotice />
+
       <div className={cs.list}>
         <b>{t("general.theme.selected")}</b>
-        <Reorder.Group values={activeIds} onReorder={onReorder} className={cs.reorderGroup}>
+        <Reorder.Group values={reorderableIds} onReorder={onReorder} className={cs.reorderGroup}>
           {enabled.map((theme) => (
-            <Reorder.Item key={theme.id} value={theme.id}>
+            <Reorder.Item key={theme.id} value={theme.id} dragListener={!locked}>
               <ThemeItem
                 key={theme.id}
                 theme={theme}
                 onToggle={() => toggleTheme(theme.id)}
                 checked
+                disabled={locked}
                 widgets={widgets.value}
               />
             </Reorder.Item>
           ))}
         </Reorder.Group>
+        {baseTheme && (
+          <ThemeItem
+            theme={baseTheme}
+            onToggle={() => {}}
+            checked
+            widgets={widgets.value}
+          />
+        )}
 
         <b>{t("general.theme.available")}</b>
         {disabled.map((theme) => (
@@ -92,6 +121,7 @@ export function ThemesView() {
             theme={theme}
             onToggle={() => toggleTheme(theme.id)}
             checked={false}
+            disabled={locked}
             widgets={widgets.value}
           />
         ))}
@@ -104,10 +134,11 @@ interface ThemeItemProps {
   theme: Theme;
   onToggle: () => void;
   checked: boolean;
+  disabled?: boolean;
   widgets: Widget[];
 }
 
-function ThemeItem({ theme, checked, onToggle, widgets }: ThemeItemProps) {
+function ThemeItem({ theme, checked, onToggle, disabled, widgets }: ThemeItemProps) {
   let query = new URLSearchParams();
   query.set("id", theme.id);
 
@@ -165,7 +196,7 @@ function ThemeItem({ theme, checked, onToggle, widgets }: ThemeItemProps) {
               </Button>
             </NavLink>
           )}
-          {theme.id !== "@default/theme" && <Switch value={checked} onChange={onToggle} />}
+          {theme.id !== "@default/theme" && <Switch value={checked} onChange={onToggle} disabled={disabled} />}
         </>
       }
     />

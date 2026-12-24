@@ -17,8 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_alias::serde_alias;
 
-use crate::resource::WidgetId;
-use crate::state::WallpaperCollection;
+use crate::resource::{WallpaperCollection, WidgetId};
 use crate::system_state::MonitorId;
 use crate::{
     error::Result,
@@ -57,6 +56,9 @@ pub struct FancyToolbarSettings {
     pub delay_to_show: u32,
     /// delay to hide the toolbar on Mouse Leave in milliseconds
     pub delay_to_hide: u32,
+    /// On overlap hide mode: show the toolbar while a shell surface (start menu, desktop or any
+    /// other non-interactable window) has the focus, even if it is overlapped.
+    pub show_on_shell_focus: bool,
 }
 
 impl Default for FancyToolbarSettings {
@@ -71,6 +73,7 @@ impl Default for FancyToolbarSettings {
             hide_mode: HideMode::Never,
             delay_to_show: 100,
             delay_to_hide: 800,
+            show_on_shell_focus: true,
         }
     }
 }
@@ -128,7 +131,7 @@ pub enum HideMode {
     Never,
     /// auto-hide always on
     Always,
-    /// auto-hide only if is overlaped by the focused window
+    /// auto-hide only if is overlapped by the focused window
     #[serde(alias = "On-Overlap")]
     OnOverlap,
 }
@@ -203,6 +206,9 @@ pub struct SeelenWegSettings {
     pub delay_to_show: u32,
     /// delay to hide the toolbar on Mouse Leave in milliseconds
     pub delay_to_hide: u32,
+    /// On overlap hide mode: show the dock while a shell surface (start menu, desktop or any
+    /// other non-interactable window) has the focus, even if it is overlapped.
+    pub show_on_shell_focus: bool,
     /// Show the auto-hidden dock when a window requests attention
     pub reveal_on_attention: WegAttentionReveal,
     /// show end task button on context menu (needs developer mode enabled)
@@ -229,6 +235,7 @@ impl Default for SeelenWegSettings {
             space_between_items: 8,
             delay_to_show: 100,
             delay_to_hide: 800,
+            show_on_shell_focus: true,
             reveal_on_attention: WegAttentionReveal::UntilActivated,
             show_end_task: false,
             split_windows: false,
@@ -287,7 +294,7 @@ pub struct WindowManagerSettings {
 pub enum WmDragBehavior {
     /// While dragging the windows on the layout will be sorted.
     Sort,
-    /// On drag end the dragged and the overlaped will be swapped.
+    /// On drag end the dragged and the overlapped will be swapped.
     Swap,
 }
 
@@ -538,6 +545,10 @@ pub struct Settings {
     pub suspend_on_game_mode: bool,
     /// Allow editing read-only shortcuts (e.g. system overrides). Only effective when dev_tools is enabled.
     pub unlock_shortcuts: bool,
+    /// Automatically apply seasonal events (e.g. Christmas): on the event's day its theme and
+    /// wallpaper temporarily take over as the only active ones, and the user's usual configuration
+    /// is restored once the day is over.
+    pub season_events: bool,
 }
 
 impl Default for Settings {
@@ -567,6 +578,7 @@ impl Default for Settings {
             backup_sync_enabled: true,
             suspend_on_game_mode: false,
             unlock_shortcuts: false,
+            season_events: true,
         }
     }
 }

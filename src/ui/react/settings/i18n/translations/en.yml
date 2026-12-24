@@ -131,6 +131,10 @@ extras:
   discord_rpc_description: Show everyone you've got style!
   exit: Quit/Exit
   relaunch: Relaunch
+  season_events: Seasonal events
+  season_events_description: >-
+    On special days automatically apply the event's theme and
+    wallpaper, restoring your usual configuration afterwards.
   streaming_mode: Streaming Mode
   streaming_mode_description: >-
     Replaces sensitive information (e.g. emails) with placeholders to protect
@@ -152,6 +156,10 @@ general:
   icon_pack:
     available: Available Icon Packs
     selected: Active Icon Packs
+    system_description: Icons extracted from Windows and your installed apps.
+    system_name: System
+    user_description: Icons you customized using the icon editor.
+    user_name: Custom Icons
   language: Language
   monday: Monday
   performance_mode:
@@ -235,6 +243,10 @@ resources:
   outdated: >-
     This resource was designed for an older version of Seelen UI and might not
     work properly.
+  season_event_active: A seasonal event is active
+  season_event_locked: >-
+    The theme and wallpaper are temporarily set by this event. Turn off
+    "Seasonal events" in the Extras settings to customize them again.
   see_on_website: See on website
   update_now: Update
   updates_available: Updates Available
@@ -312,6 +324,7 @@ toolbar:
   margin: Margin Size
   padding: Padding Size
   placeholder: {}
+  show_on_shell_focus: Show when the start menu or desktop is focused
 update:
   available: Update Available!
   channel: Update Channel
@@ -429,6 +442,7 @@ weg:
     until_activated: Until the app is opened
     while_flashing: While it flashes
   show_end_task: Show end task in taskbar
+  show_on_shell_focus: Show when the start menu or desktop is focused
   width: Width
 welcome:
   give_a_review: Give a Review

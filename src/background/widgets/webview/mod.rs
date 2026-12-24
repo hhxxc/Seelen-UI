@@ -9,8 +9,7 @@ use std::path::PathBuf;
 use base64::Engine;
 use seelen_core::{
     Rect,
-    resource::WidgetId,
-    state::{Widget, WidgetLoader, WidgetPreset},
+    resource::{Widget, WidgetId, WidgetLoader, WidgetPreset},
     system_state::{AppBarEdge, MonitorId, WindowHandle},
 };
 
@@ -242,6 +241,10 @@ pub fn start_z_order_guard() {
     imp::start_topmost_guard();
 }
 
+pub fn listen_for_shell_restart() {
+    imp::listen_for_shell_restart();
+}
+
 /// Native window of a webview, to use the generic window operations on it.
 pub fn native_window(webview: &tauri::WebviewWindow) -> Result<Window> {
     imp::native_window(webview)
@@ -264,12 +267,6 @@ pub fn register_app_bar(
 
 pub fn unregister_app_bar(webview: &tauri::WebviewWindow) -> Result<()> {
     imp::unregister_app_bar(webview)
-}
-
-/// Installs the resume listener that re-applies the app bars; call it once, when the first app bar
-/// gets registered.
-pub fn watch_for_lost_app_bars() {
-    imp::watch_for_lost_app_bars()
 }
 
 /// Makes the webview render 1 CSS px = 1 physical px (`devicePixelRatio` = 1) on every monitor.

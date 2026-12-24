@@ -18,9 +18,7 @@
 
   let { item, index, placement }: Props = $props();
 
-  const label = $derived(
-    item.tooltip || item.guid || `${item.windowHandle?.split("_")[0]}::${item.uid}`,
-  );
+  const label = $derived(item.tooltip || item.guid || `${item.windowHandle}::${item.uid}`);
 
   const sortable = createSortable({
     get id() {
@@ -76,6 +74,7 @@
     data-tooltip-align-x={placement.alignX}
     data-tooltip-align-y={placement.alignY}
     data-tooltip-origin-x={placement.originX}
+    data-blinking={item.isBlinking}
     onclick={(e) => onClick(e, item.sessionId)}
     ondblclick={(e) => onDoubleClick(e, item.sessionId)}
     onauxclick={(e) => {

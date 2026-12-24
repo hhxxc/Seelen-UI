@@ -1,0 +1,11 @@
+title: !extend ./i18n/title.yml
+message: !extend ./i18n/message.yml
+day: 25
+month: 12
+
+# the raw svg markup is inlined as a string
+iconSvg: !include ./icon.svg
+
+# nested resources are parsed in full and embedded into the event
+theme: !extend ./theme/metadata.yml
+wallpaper: !extend ./wallpaper/metadata.yml

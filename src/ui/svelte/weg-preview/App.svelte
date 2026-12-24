@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { t } from "./i18n/index.ts";
   import { previewState } from "./state.svelte.ts";
+  import MediaControls from "./MediaControls.svelte";
   import {
     contentViewport,
     LivePreviewController,
@@ -101,8 +102,8 @@
     }
     if (layoutDirty) measure();
     live.update({ targets: visiblePreviewTargets(candidates, viewport), opacity });
-    // Follow show/hide fades frame by frame so the native surfaces fade with the popup.
-    if (opacity < 255) schedule();
+    // The first hide frame can still be fully opaque; keep following until it reaches zero.
+    if (!widget.visible || opacity < 255) schedule();
   }
 
   function onClickPreview(hwnd: string): void {
@@ -163,7 +164,8 @@
 
   // Cards were added, removed or replaced: their rectangles moved.
   $effect(() => {
-    if (previewState.currentInteractables.length === 0) {
+    // Nothing to hide before the first trigger: an early hide could land after its show.
+    if (previewState.triggerCount && previewState.currentInteractables.length === 0) {
       widget.hide();
       return;
     }
@@ -211,4 +213,5 @@
       </div>
     {/each}
   </div>
+  <MediaControls windows={previewState.currentInteractables} />
 </div>

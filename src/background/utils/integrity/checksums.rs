@@ -26,11 +26,11 @@ pub async fn ensure_bundle_files_integrity(app: &tauri::AppHandle) -> Result<()>
         return Err("Checksums file not found".into());
     }
 
-    // PATCH (2026-11-21, local fork): skip the source-authentication signature
-    // check — self-built binaries are not signed with the official key. The
-    // directory checksum validation below still guards against tampered or
-    // corrupted installed files.
-    // if !tauri::is_dev() {
+    // Skip signature validation in development mode
+    // PATCH (2026-11-21, local fork): also skip it outside development — self-built binaries
+    // are not signed with the official key. The directory checksum validation below still
+    // guards against tampered or corrupted installed files.
+    // if !crate::is_local_dev() {
     //     verify_external_signature(&checksums_path, &signature_path, MINISIGN_PUBLIC_KEY)?;
     // }
     validate_directory_checksums(&static_path, &checksums_path).await?;

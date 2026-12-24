@@ -1,5 +1,5 @@
 import { invoke, RuntimeStyleSheet, SeelenCommand, Widget } from "@seelen-ui/lib";
-import { Alignment, FancyToolbarSide, HideMode, SeelenWegSide } from "@seelen-ui/lib/types";
+import { Alignment, FancyToolbarSide, HideMode, SeelenWegSide, type WidgetId } from "@seelen-ui/lib/types";
 import { isTouchPrimary } from "libs/ui/svelte/utils";
 import { locale } from "../i18n/index.ts";
 import { declareDocumentAsLayeredHitbox } from "libs/ui/react/utils/layered.ts";
@@ -8,8 +8,17 @@ import { settings as _settings } from "./getters.svelte.ts";
 import { dateState } from "libs/ui/svelte/runes/date.svelte.ts";
 import { rootEffectAsync } from "libs/ui/svelte/utils/RootEffect.svelte.ts";
 
+export const PREVIEW_WIDGET_ID = "@seelen/weg-preview" as WidgetId;
+
 let isWidgetReady = $state(false);
 const settings = $derived(_settings.value.byWidget["@seelen/weg"]);
+const _isPreviewWidgetEnabled = $derived.by(() => {
+  const globalEnabled = _settings.value.byWidget[PREVIEW_WIDGET_ID]?.enabled !== false;
+  const monitorId = systemState.currentMonitor?.id;
+  const monitorEnabled = !monitorId ||
+    _settings.value.monitorsV3[monitorId]?.byWidget[PREVIEW_WIDGET_ID]?.enabled !== false;
+  return globalEnabled && monitorEnabled;
+});
 
 /** used until the monitor list is known, or while the id of this dock does not resolve */
 const EMPTY_RECT = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -170,8 +179,16 @@ class SettingsState {
     return settings.delayToShow;
   }
 
+  get showOnShellFocus(): boolean {
+    return settings.showOnShellFocus;
+  }
+
   get widgetRect() {
     return widgetRect;
+  }
+
+  get isPreviewWidgetEnabled(): boolean {
+    return _isPreviewWidgetEnabled;
   }
 }
 

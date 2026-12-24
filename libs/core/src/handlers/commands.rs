@@ -1,7 +1,7 @@
 #[cfg(feature = "gen-binds")]
 use crate::{
-    handlers::SelfEventsToken, rect::Rect, resource::*, state::by_monitor::MonitorConfiguration,
-    state::by_wallpaper::WallpaperInstanceSettings, state::context_menu::*,
+    handlers::SelfEventsToken, rect::Rect, resource::context_menu::*, resource::*,
+    state::by_monitor::MonitorConfiguration, state::by_wallpaper::WallpaperInstanceSettings,
     state::settings::shortcuts::SystemShortcutDeclaration, state::*, system_state::*,
     utils::TsVoid,
 };
@@ -245,9 +245,7 @@ slu_commands_declaration! {
 
     AppExit = app_exit(),
     AppRestart = app_restart(),
-    IsDevMode = is_dev_mode() -> bool,
-    IsAppxPackage = is_appx_package() -> bool,
-    HasFixedRuntime = has_fixed_runtime() -> bool,
+    GetInstallationInformation = get_installation_information() -> InstallInfo,
 
     GetFocusedApp = get_focused_app() -> FocusedApp,
     GetMousePosition = get_mouse_position() -> [i32; 2],
@@ -262,11 +260,11 @@ slu_commands_declaration! {
     GetIcon =
         @fallible()
         get_icon(
-        #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
-        path: Option<std::path::PathBuf>,
-        #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
-        umid: Option<String>
-    ),
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            path: Option<std::path::PathBuf>,
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            umid: Option<String>
+        ),
     ShowDesktop =
         @webview()
         @fallible()
@@ -409,6 +407,8 @@ slu_commands_declaration! {
         @fallible()
         state_request_wallpaper_addition(),
     StateGetPerformanceMode = state_get_performance_mode() -> PerformanceMode,
+    // Returns the seasonal event currently taking over the theme/wallpaper, if any.
+    StateGetRunningSeasonEvent = get_running_season_event() -> Option<Event>,
 
     // Widgets
     DebugGetWidgetsStatuses = debug_get_widgets_statuses() -> Vec<WidgetDebugInfo>,
@@ -418,6 +418,17 @@ slu_commands_declaration! {
     TriggerWidget =
         @fallible()
         trigger_widget(payload: WidgetTriggerPayload),
+    // Hides a popup widget and cancels its pending/in-progress triggers, without destroying its
+    // webview nor starting it if unloaded. Identify the instance like on `TriggerWidget`.
+    DismissWidget =
+        @fallible()
+        dismiss_widget(
+            id: WidgetId,
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            monitor_id: Option<MonitorId>,
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            instance_id: Option<uuid::Uuid>
+        ),
     TriggerContextMenu =
         @webview()
         @fallible()
@@ -528,15 +539,15 @@ slu_commands_declaration! {
     Restart =
         @fallible()
         restart(
-        #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
-        install_updates: Option<bool>
-    ),
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            install_updates: Option<bool>
+        ),
     Shutdown =
         @fallible()
         shutdown(
-        #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
-        install_updates: Option<bool>
-    ),
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            install_updates: Option<bool>
+        ),
     Lock =
         @fallible()
         lock(),
@@ -575,15 +586,35 @@ slu_commands_declaration! {
         @webview()
         @fallible()
         weg_pin_item(
-        path: std::path::PathBuf,
-        /// packaged apps have no path, so they are pinned by umid
-        #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
-        umid: Option<String>
-    ),
+            path: std::path::PathBuf,
+            /// packaged apps have no path, so they are pinned by umid
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            umid: Option<String>
+        ),
     WegImportPinnedTaskbarItems =
         @webview()
         @fallible()
         weg_import_pinned_taskbar_items() -> usize,
+    GetAppJumpList =
+        @fallible()
+        get_app_jump_list(
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            path: Option<std::path::PathBuf>,
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            umid: Option<String>,
+            #[cfg_attr(feature = "gen-binds", ts(optional = nullable))]
+            relaunch: Option<Relaunch>
+        ) -> AppJumpList,
+    LaunchJumpListEntry =
+        @webview()
+        @fallible()
+        launch_jump_list_entry(entry_id: String),
+    RemoveJumpListEntry =
+        @fallible()
+        remove_jump_list_entry(entry_id: String),
+    SetJumpListEntryPinned =
+        @fallible()
+        set_jump_list_entry_pinned(entry_id: String, pinned: bool),
 
     // Windows Manager
     WmGetRenderTree = wm_get_render_tree() -> TwmGlobalRuntimeTree,
@@ -646,12 +677,12 @@ slu_commands_declaration! {
     ActivateNotification =
         @fallible()
         activate_notification(
-        id: u32,
-        umid: String,
-        args: Option<String>,
-        activation_type: ToastActionActivationType,
-        input_data: std::collections::HashMap<String, String>
-    ),
+            id: u32,
+            umid: String,
+            args: Option<String>,
+            activation_type: ToastActionActivationType,
+            input_data: std::collections::HashMap<String, String>
+        ),
 
     // Radios
     GetRadios = get_radios() -> Vec<RadioDevice>,

@@ -4,8 +4,7 @@ use std::sync::{
 };
 
 use seelen_core::{
-    resource::WidgetId,
-    state::{WidgetLoader, WidgetStatus},
+    resource::{WidgetId, WidgetLoader, WidgetStatus},
     system_state::PowerMode,
 };
 
@@ -18,7 +17,10 @@ use crate::{
         power::{PowerEvent, PowerManager},
     },
     utils::lock_free::SyncHashMap,
-    widgets::{WidgetWebviewLabel, loader::WidgetDeployment},
+    widgets::{
+        WidgetWebviewLabel,
+        loader::{WebviewCreation, WidgetDeployment},
+    },
 };
 
 pub static WIDGET_MANAGER: LazyLock<WidgetManager> = LazyLock::new(WidgetManager::create);
@@ -128,33 +130,36 @@ impl WidgetManager {
 
         // lazy creation of webviews to reduce startup time
         std::thread::spawn(|| {
-            // Snapshot the deployments before starting anything: creating a webview takes
-            // hundreds of milliseconds, and doing it under the deployments lock blocked every
-            // other widget's liveness prove, trigger and status read for seconds — a single
-            // monitor change used to reload all of them.
-            let mut deployments: Vec<(WidgetId, Arc<WidgetDeployment>)> = WIDGET_MANAGER
-                .deployments
-                .map(|(id, deployment)| (id.clone(), deployment.clone()));
+            fn reconcile(deployment: &WidgetDeployment) -> Vec<WebviewCreation> {
+                deployment.reconcile();
+                if deployment.definition.lazy || GAME_MODE_ACTIVE.load(Ordering::Acquire) {
+                    return Vec::new();
+                }
+                deployment.start_all_webviews()
+            }
 
             // More visual widgets load first
-            let rank = |id: &WidgetId| -> u8 {
-                if id == &WidgetId::known_wall() {
-                    0
-                } else if id == &WidgetId::known_toolbar() {
-                    1
-                } else if id == &WidgetId::known_weg() {
-                    2
-                } else {
-                    3
+            for priority in [
+                WidgetId::known_wall(),
+                WidgetId::known_toolbar(),
+                WidgetId::known_weg(),
+            ] {
+                let creations = WIDGET_MANAGER
+                    .deployments
+                    .get(&priority, |deployment| reconcile(deployment))
+                    .unwrap_or_default();
+                for creation in creations {
+                    creation.execute();
                 }
-            };
-            deployments.sort_by_key(|(id, _)| rank(id));
+            }
 
-            for (_, deployment) in deployments {
-                deployment.reconcile();
-                if !deployment.definition.lazy && !GAME_MODE_ACTIVE.load(Ordering::Acquire) {
-                    deployment.start_all_webviews();
-                }
+            // All other widgets
+            let mut creations = Vec::new();
+            WIDGET_MANAGER.deployments.for_each(|(_, deployment)| {
+                creations.extend(reconcile(deployment));
+            });
+            for creation in creations {
+                creation.execute();
             }
         });
 

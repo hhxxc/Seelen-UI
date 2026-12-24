@@ -21,10 +21,7 @@ use notify_debouncer_full::{
     DebounceEventResult, Debouncer, RecommendedCache, new_debouncer,
     notify::{RecommendedWatcher, RecursiveMode},
 };
-use seelen_core::{
-    resource::{ResourceText, SluResource},
-    state::Wallpaper,
-};
+use seelen_core::resource::{ResourceText, SluResource, Wallpaper};
 use serde::{Deserialize, Serialize};
 
 use crate::{

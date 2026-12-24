@@ -6,10 +6,7 @@
 
 use std::{io::BufWriter, path::Path, sync::Arc};
 
-use seelen_core::{
-    resource::SluResource,
-    state::{Wallpaper, WallpaperKind},
-};
+use seelen_core::resource::{SluResource, Wallpaper, WallpaperKind};
 
 use crate::{
     error::{Result, ResultLogExt},

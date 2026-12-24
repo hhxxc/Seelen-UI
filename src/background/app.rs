@@ -2,6 +2,7 @@ use slu_ipc::messages::SvcAction;
 use tauri::{AppHandle, Emitter, Wry};
 
 use seelen_core::state::shortcuts::resolve_shortcuts;
+use seelen_core::system_state::InstallInfo;
 
 use crate::{
     APP_HANDLE,
@@ -94,8 +95,10 @@ impl SeelenUI {
         }
 
         WIDGET_MANAGER.reconcile()?;
+        SeelenWeg::listen_for_taskbar_changes();
         platform::start()?;
         crate::widgets::webview::start_z_order_guard();
+        crate::widgets::webview::listen_for_shell_restart();
 
         std::thread::spawn(init_clipboard_manager);
 
@@ -103,6 +106,9 @@ impl SeelenUI {
 
         initialize_user_resources_watcher()?;
         initialize_wallpaper_import();
+
+        // Apply/restore seasonal events (e.g. Christmas) and keep them in sync.
+        crate::get_tokio_handle().spawn(crate::season_events::initialize());
 
         let widgets = RESOURCES.widgets();
         let widget_refs: Vec<_> = widgets.iter().map(|w| w.as_ref()).collect();
@@ -129,16 +135,17 @@ impl SeelenUI {
             ServicePipe::request(SvcAction::SetShortcuts(resolved))?;
         }
 
-        if state.is_weg_enabled() {
+        let restore_result = if state.is_weg_enabled() {
             SeelenWeg::hide_native_taskbar();
+            Ok(())
         } else {
-            SeelenWeg::restore_native_taskbar()?;
-        }
+            SeelenWeg::restore_native_taskbar()
+        };
 
         // Re-emit user and session so streaming mode redaction takes effect immediately.
         reemit_user();
         reemit_session();
-        Ok(())
+        restore_result
     }
 
     pub fn is_auto_start_enabled() -> Result<bool> {
@@ -147,5 +154,11 @@ impl SeelenUI {
 
     pub fn set_auto_start(enabled: bool) -> Result<()> {
         ServicePipe::request(SvcAction::SetStartup(enabled))
+    }
+}
+
+impl crate::tauri_handlers::Handlers {
+    pub fn get_installation_information() -> InstallInfo {
+        platform::info::get_install_info()
     }
 }

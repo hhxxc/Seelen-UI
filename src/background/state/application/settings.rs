@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use seelen_core::state::{CssStyles, Dialog, DialogContent, Settings};
+use seelen_core::resource::{CssStyles, Dialog, DialogContent};
+use seelen_core::state::Settings;
 
 use crate::{
     app::SeelenUI,
@@ -20,10 +21,10 @@ impl AppSettings {
         StateManager::send(StateEvent::SettingsChanged {
             settings: Box::new(self.settings.clone()),
         });
-        SeelenUI::on_settings_change(self)?;
+        let change_result = SeelenUI::on_settings_change(self);
         WIDGET_MANAGER.reconcile().log_error();
         WM_STATE.lock().on_settings_changed();
-        Ok(())
+        change_result
     }
 
     pub(super) fn read_settings() -> Settings {

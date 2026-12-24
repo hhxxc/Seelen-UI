@@ -1,0 +1,20 @@
+id: "@seelen/christmas"
+metadata:
+  displayName: !extend i18n/display_name.yml
+  description: !extend i18n/description.yml
+  tags:
+    - toolbar
+    - weg
+    - holiday
+    - festive
+
+styles:
+  "@seelen/fancy-toolbar": !include styles/fancy-toolbar.scss
+  "@seelen/weg": !include styles/weg.scss
+
+# shared styles across all widgets (popovers, scrollbars, ...)
+sharedStyles: !include ./shared/index.scss
+
+# Files dropped in the sibling `assets/` folder are exposed to the styles as
+# `--theme-asset--<file-name>` css variables (e.g. ribbon.svg ->
+# var(--theme-asset--ribbon-svg)). The table is built automatically on load.

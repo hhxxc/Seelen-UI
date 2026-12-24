@@ -14,9 +14,9 @@ use std::{
 use seelen_core::{
     handlers::SeelenEvent,
     resource::{
-        IconPackId, PluginId, ResourceId, ResourceKind, SluResource, ThemeId, WallpaperId, WidgetId,
+        IconPack, IconPackId, Plugin, PluginId, ResourceId, ResourceKind, SluResource, Theme,
+        ThemeId, Wallpaper, WallpaperCollection, WallpaperId, Widget, WidgetId,
     },
-    state::{IconPack, Plugin, Theme, Wallpaper, WallpaperCollection, Widget},
 };
 use uuid::Uuid;
 
@@ -159,7 +159,9 @@ impl ResourceManager {
                     return Ok(None);
                 }
 
-                let wallpaper = Wallpaper::load(path).await?;
+                let mut wallpaper = Wallpaper::load(path).await?;
+                wallpaper.metadata.internal.bundled =
+                    path.starts_with(SEELEN_COMMON.bundled_wallpapers_path());
                 let id = (*wallpaper.id).clone();
                 self.wallpapers
                     .upsert_async(wallpaper.id.clone(), Arc::new(wallpaper))
@@ -263,7 +265,10 @@ impl ResourceManager {
                 SEELEN_COMMON.bundled_plugins_path().to_path_buf(),
                 SEELEN_COMMON.user_plugins_path().to_path_buf(),
             ],
-            ResourceKind::Wallpaper => vec![SEELEN_COMMON.user_wallpapers_path().to_path_buf()],
+            ResourceKind::Wallpaper => vec![
+                SEELEN_COMMON.bundled_wallpapers_path().to_path_buf(),
+                SEELEN_COMMON.user_wallpapers_path().to_path_buf(),
+            ],
             ResourceKind::IconPack => vec![SEELEN_COMMON.user_icons_path().to_path_buf()],
             ResourceKind::SoundPack => vec![SEELEN_COMMON.user_sounds_path().to_path_buf()],
         };

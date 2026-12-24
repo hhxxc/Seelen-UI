@@ -10,11 +10,13 @@ import {
   $backupStatus,
   getBackupSyncEnabled,
   getDrpc,
+  getSeasonEvents,
   getStreamingMode,
   getUpdaterSettings,
   patchUpdaterSettings,
   setBackupSyncEnabled,
   setDrpc,
+  setSeasonEvents,
   setStreamingMode,
 } from "./application.ts";
 
@@ -23,15 +25,17 @@ import { UpdateChannel } from "@seelen-ui/lib/types";
 import { SessionView } from "./session/infra.tsx";
 import { session } from "../../state/session.ts";
 
-const [isDevMode, isMsixBuild, isFixed] = await Promise.all([
-  invoke(SeelenCommand.IsDevMode),
-  invoke(SeelenCommand.IsAppxPackage),
-  invoke(SeelenCommand.HasFixedRuntime),
-]);
+const installInfo = await invoke(SeelenCommand.GetInstallationInformation);
+const isDevMode = installInfo.isDev;
+const isFixed = installInfo.isFixedRuntime;
+// Only the NSIS installer build self-updates through the Tauri updater; every other distribution
+// (MSIX via the Store, Steam, portable) updates by other means.
+const isNsisInstall = installInfo.bundledUsing === "Nsis";
 
 export function Information() {
   const drpc = getDrpc();
   const streamingMode = getStreamingMode();
+  const seasonEvents = getSeasonEvents();
   const updaterSettings = getUpdaterSettings();
   const backupSyncEnabled = getBackupSyncEnabled();
   const backupStatus = $backupStatus.value;
@@ -71,12 +75,13 @@ export function Information() {
             description={isFixed ? t("extras.version_fixed") : false}
             action={
               <span className={cs.version}>
-                v{EnvConfig.version} {isDevMode && "(dev)"} {isMsixBuild && "(msix)"} {isFixed && "(fixed)"}
+                v{EnvConfig.version} {isDevMode && "(dev)"} ({installInfo.bundledUsing.toLowerCase()})
+                {isFixed && " (fixed)"}
               </span>
             }
           />
 
-          {!isFixed && !isMsixBuild && (
+          {!isFixed && isNsisInstall && (
             <SettingsOption
               label={t("update.channel")}
               action={
@@ -124,6 +129,12 @@ export function Information() {
           label={t("extras.streaming_mode")}
           description={t("extras.streaming_mode_description")}
           action={<Switch value={streamingMode} onChange={onToggleStreamingMode} />}
+        />
+
+        <SettingsOption
+          label={t("extras.season_events")}
+          description={t("extras.season_events_description")}
+          action={<Switch value={seasonEvents} onChange={setSeasonEvents} />}
         />
       </SettingsGroup>
 

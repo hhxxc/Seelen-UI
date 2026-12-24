@@ -1,6 +1,46 @@
 # Changelog
 
-## [2.8.12-dev]
+## [2.9.0]
+
+### features
+
+- seasonal events: Seelen UI now ships bundled seasonal events (starting with Christmas) that, on their date,
+  automatically apply a festive theme and wallpaper as the only enabled ones, restoring your previous theme and
+  wallpapers when the event ends. Toggled by the new "Seasonal events" option in Extras (enabled by default); the theme
+  and wallpaper selectors are locked while an event is running. Developers can preview events without changing the
+  machine date via `slu event set <name>` / `slu event clear` / `slu event list`.
+- wallpaper: new default wallpaper (Seelen UI 2027), a fluid gradient that derives entirely from the user's Windows
+  accent color and goes a step darker in dark mode.
+- wallpaper: the previous default wallpapers (Seelen UI 2025 and 2026) are now bundled as selectable resources.
+
+## [2.8.13]
+
+### features
+
+- dock: Ctrl+Click on an item with several windows cycles through them, like the native taskbar. A plain click also
+  cycles them when the window preview is disabled (#1757).
+- widgets: new `dismiss_widget` command to hide a popup widget and cancel its pending triggers.
+- system tray: icons blinking to request attention (e.g. unread messages) now blink on the toolbar and the tray popup
+  instead of being ignored (#2045).
+- flyouts: the volume flyout is now also shown when the default output device is muted or unmuted.
+- toolbar/dock: new "Show when the start menu or desktop is focused" option for the On Overlap hide mode (enabled by
+  default). Turning it off keeps the bar hidden while it is overlapped, even when the start menu, the desktop or another
+  shell surface has the focus (#2048).
+
+### fix
+
+- dock: admin (UAC) prompts requested from the background (installers, updaters) are now shown as a dock item that opens
+  the prompt, instead of waiting unseen behind the hidden native taskbar (#1980).
+- dock: plugin items drawn on a canvas (system tray arrow, keyboard layout) looking blurry with some dock sizes or
+  monitor scales.
+- toolbar/dock: the screen space reserved for the bars was lost after Explorer restarted, so maximized windows went
+  under them (#2055).
+- brightness: some external monitors periodically going black for a few seconds, caused by reading their brightness over
+  DDC/CI every 5 seconds. It is now only read when the monitors change.
+- brightness: laptop internal panels are no longer probed through DDC/CI (already controlled natively), which could
+  crash the system on some machines (#2052).
+
+## [2.8.12]
 
 ### breaking changes
 
@@ -37,9 +77,15 @@
 - system tray: the pinned state and order of the icons are now stored by Seelen UI instead of the Windows registry, so
   they also work on Windows 10. The current Windows settings are imported once.
 - toolbar plugins: `Image()` accepts `isMask` and `Button()` accepts `onDoubleClick`.
+- bluetooth popup: shows the battery level of connected devices that report it.
+- network popup: public networks that need a web sign-in (captive portals) show a "Sign in" button that opens the portal
+  page in the browser. Network adapters expose it as `captivePortal`.
 
 ### fix
 
+- settings: the active themes and icon packs are now listed from highest to lowest priority, with the base one (default
+  theme / system icon pack) pinned at the bottom, so reordering is intuitive and persists after saving (#1994).
+- icon packs: the user icon pack created by the "Edit Icon" option had no title nor description.
 - system tray: only one icon was shown for apps running several instances (e.g. QQ with several accounts) (#1989).
 - system tray: icon updates replacing the tooltip of the app with its name.
 - system tray: right click sent twice (and as middle click on the toolbar), double click not available on the toolbar,

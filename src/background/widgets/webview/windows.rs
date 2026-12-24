@@ -1,22 +1,17 @@
-use std::sync::LazyLock;
+use std::{collections::HashMap, sync::LazyLock};
 
 use seelen_core::{
     Rect,
     system_state::{AppBarEdge, ZOrder},
 };
-use slu_utils::windows::AppBarData;
+use slu_utils::windows::{AppBarData, AppBarEdge as NativeEdge};
 use tauri::Manager;
 use windows::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Gdi::{
         RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow,
     },
-    UI::WindowsAndMessaging::{
-        GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetTopWindow, GetWindow, GetWindowLongW, IsWindow,
-        PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, RegisterWindowMessageW, SPI_GETWORKAREA,
-        SWP_ASYNCWINDOWPOS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
-        WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK,
-    },
+    UI::WindowsAndMessaging::{GW_HWNDNEXT, GetTopWindow, GetWindow, SWP_ASYNCWINDOWPOS},
 };
 
 use crate::{
@@ -26,26 +21,63 @@ use crate::{
         hook::{HookManager, WindowEvent},
         window::Window,
     },
-    utils::lock_free::TracedMutex,
-    windows_api::{WindowsApi, event_window::subscribe_to_background_window},
+    utils::spawn_named_thread,
+    windows_api::WindowsApi,
 };
 
 const WINUI_WINDOW_CLASS: &str = "WinUIDesktopWin32WindowClass";
 
-/// Windows already registered as app bars (`ABM_NEW`), with the area each one reserved.
-///
-/// The rect and edge are kept because a resume from sleep (or an explorer restart) makes the shell
-/// forget every app bar while the window keeps drawing: re-registering needs the original area, and
-/// the "already registered" shortcut in `register_app_bar` would otherwise skip `ABM_NEW` and leave
-/// the reserved edge lost for good.
-static REGISTERED_BARS: LazyLock<TracedMutex<Vec<RegisteredAppBar>>> =
-    LazyLock::new(|| TracedMutex::new(Vec::new()));
+/// Queue of the app bar requests. They are applied on a single thread that owns the
+/// reservations: `SHAppBarMessage` waits on Explorer, which can take long to answer while it
+/// restarts, so no lock is held around it and the requests of each bar keep their order.
+static APP_BAR_QUEUE: LazyLock<crossbeam_channel::Sender<AppBarRequest>> = LazyLock::new(|| {
+    let (tx, rx) = crossbeam_channel::unbounded();
+    spawn_named_thread("AppBarQueue", move || process_app_bar_requests(rx));
+    tx
+});
 
-#[derive(Clone)]
-struct RegisteredAppBar {
+enum AppBarRequest {
+    Register {
+        label: String,
+        reservation: BarReservation,
+    },
+    Unregister {
+        label: String,
+        hwnd: isize,
+    },
+    /// Explorer was restarted (`TaskbarCreated`), so it lost every reservation.
+    RestoreAll,
+}
+
+struct BarReservation {
     hwnd: isize,
-    rect: Rect,
-    edge: AppBarEdge,
+    rect: RECT,
+    edge: NativeEdge,
+    confirmed_shell: Option<isize>,
+}
+
+impl BarReservation {
+    fn apply(&mut self) -> Result<()> {
+        let shell = WindowsApi::find_window(None, None, None, Some("Shell_TrayWnd"))
+            .inspect_err(|_| self.confirmed_shell = None)?;
+        let app_bar = AppBarData::from_handle(HWND(self.hwnd as _))
+            .with_rect(self.rect)
+            .with_edge(self.edge);
+        self.confirm_registration(shell.0 as isize, app_bar.register())?;
+        app_bar.set_pos();
+        Ok(())
+    }
+
+    fn confirm_registration(&mut self, shell: isize, registered: bool) -> Result<()> {
+        // ABM_NEW also returns false for a duplicate. Only a prior success for
+        // this window on this shell lets us interpret it as already registered.
+        if !registered && self.confirmed_shell != Some(shell) {
+            self.confirmed_shell = None;
+            return Err("Failed to register App Bar".into());
+        }
+        self.confirmed_shell = Some(shell);
+        Ok(())
+    }
 }
 
 /// Workaround for microsoft/microsoft-ui-xaml#9990 (Seelen UI #2020).
@@ -151,167 +183,133 @@ pub fn register_app_bar(
     rect: &Rect,
     edge: AppBarEdge,
 ) -> Result<()> {
-    let app_bar = AppBarData::from_handle(hwnd(webview)?)
-        .with_rect(to_win32_rect(rect))
-        .with_edge(to_native_edge(edge.clone()));
-
-    let addr = app_bar.hwnd().0 as isize;
-    let mut registered = REGISTERED_BARS.lock();
-    let is_new = !registered.iter().any(|bar| bar.hwnd == addr);
-    match registered.iter_mut().find(|bar| bar.hwnd == addr) {
-        Some(bar) => {
-            bar.rect = rect.clone();
-            bar.edge = edge;
-        }
-        None => {
-            if !app_bar.register() {
-                log::error!(
-                    "App bar ABM_NEW refused hwnd={addr} rect=({},{},{},{}) edge={edge:?}: {}",
-                    rect.left,
-                    rect.top,
-                    rect.right,
-                    rect.bottom,
-                    std::io::Error::last_os_error()
-                );
-                return Err("Failed to register App Bar".into());
-            }
-            registered.push(RegisteredAppBar {
-                hwnd: addr,
-                rect: rect.clone(),
-                edge,
-            });
-        }
-    }
-    let reserved = app_bar.set_pos();
-    // the reservation is the whole point: log the work area so a bar that registers but reserves
-    // nothing (maximized windows stay underneath it) is visible in the log at a glance
-    log::info!(
-        "App bar {} hwnd={} rect=({},{},{},{}) set_pos={} work_area={:?} style=0x{:x} ex=0x{:x}",
-        if is_new { "registered" } else { "updated" },
-        addr,
-        rect.left,
-        rect.top,
-        rect.right,
-        rect.bottom,
-        reserved,
-        current_work_area(),
-        unsafe { GetWindowLongW(app_bar.hwnd(), GWL_STYLE) },
-        unsafe { GetWindowLongW(app_bar.hwnd(), GWL_EXSTYLE) }
-    );
-    Ok(())
-}
-
-/// `SPI_GETWORKAREA` in the same coordinates the app bars use (the desktop is DPI aware here).
-fn current_work_area() -> Option<RECT> {
-    let mut rect = RECT::default();
-    unsafe {
-        SystemParametersInfoW(
-            SPI_GETWORKAREA,
-            0,
-            Some(&mut rect as *mut _ as *mut core::ffi::c_void),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-        )
-    }
-    .ok()?;
-    Some(rect)
+    let reservation = BarReservation {
+        hwnd: hwnd(webview)?.0 as isize,
+        rect: to_win32_rect(rect),
+        edge: to_native_edge(edge),
+        confirmed_shell: None,
+    };
+    send_app_bar_request(AppBarRequest::Register {
+        label: webview.label().to_owned(),
+        reservation,
+    })
 }
 
 pub fn unregister_app_bar(webview: &tauri::WebviewWindow) -> Result<()> {
-    let app_bar = AppBarData::from_handle(hwnd(webview)?);
-    let addr = app_bar.hwnd().0 as isize;
-    let mut registered = REGISTERED_BARS.lock();
-    app_bar.remove();
-    registered.retain(|bar| bar.hwnd != addr);
-    Ok(())
-}
-
-/// Re-registers every app bar the shell forgot, using the area each one reserved last time.
-///
-/// Resuming from sleep (or an explorer restart) drops the app bar registrations while the windows
-/// keep drawing, so maximized windows end up underneath the toolbar with their caption buttons out
-/// of reach. `ABM_NEW` + `ABM_SETPOS` puts the reservation back.
-pub fn reapply_app_bars() {
-    let bars: Vec<RegisteredAppBar> = REGISTERED_BARS.lock().clone();
-    for bar in bars {
-        let hwnd = HWND(bar.hwnd as *mut _);
-
-        // A widget reload creates a new window, so the entry kept for the old one points at a dead
-        // hwnd: `ABM_NEW` fails on it and the only thing re-registering it achieves is noise in
-        // the log. The live bar registers itself again on its own.
-        if unsafe { !IsWindow(Some(hwnd)).as_bool() } {
-            REGISTERED_BARS.lock().retain(|b| b.hwnd != bar.hwnd);
-            continue;
-        }
-
-        let app_bar = AppBarData::from_handle(hwnd)
-            .with_rect(to_win32_rect(&bar.rect))
-            .with_edge(to_native_edge(bar.edge));
-
-        // ABM_NEW refuses an already-registered hwnd, but ABM_SETPOS is still needed then: the
-        // shell can keep the registration while dropping its reserved work area during resume.
-        // Conversely, if the registration really was dropped, ABM_NEW restores it before SETPOS.
-        let registered = app_bar.register();
-        let reserved = app_bar.set_pos();
-        log::info!(
-            "App bar re-applied after the shell forgot it (hwnd={} register={} set_pos={} work_area={:?})",
-            bar.hwnd,
-            registered,
-            reserved,
-            current_work_area(),
-        );
-    }
+    send_app_bar_request(AppBarRequest::Unregister {
+        label: webview.label().to_owned(),
+        hwnd: hwnd(webview)?.0 as isize,
+    })
 }
 
 /// Listens for the events that make the shell forget the app bars, and re-applies them.
 ///
-/// - a resume from sleep (`WM_POWERBROADCAST`), which drops the registrations while the windows
-///   keep drawing;
+/// - explorer was restarted (`TaskbarCreated`), so it lost every reservation;
+/// - resume from sleep (`WM_POWERBROADCAST`), which drops the reservations while the windows keep
+///   drawing;
 /// - the session unlock that follows a lid resume (`WM_WTSSESSION_CHANGE`). This is a separate,
 ///   later reset: the last resume retry can succeed before unlock and still leave a full-screen
-///   work area afterwards;
-/// - an explorer restart (`TaskbarCreated`, broadcast to every top level window). This one matters
-///   most on this fork: Seelen hides the native taskbar on startup, the shell restarts right after
-///   the toolbar registered, and the reservation was gone before the first maximized window
-///   appeared — the toolbar ended up covering every maximized window.
+///   work area afterwards.
 ///
-/// The subscription is installed once, on the first app bar registration.
-pub fn watch_for_lost_app_bars() {
-    static WATCH: LazyLock<()> = LazyLock::new(|| {
-        let taskbar_created =
-            unsafe { RegisterWindowMessageW(windows::core::w!("TaskbarCreated")) };
+/// PATCH (local fork): upstream only restores after `TaskbarCreated`; the resume, unlock and
+/// settle retries below are fork additions.
+pub fn listen_for_shell_restart() {
+    use crate::windows_api::event_window::{TASKBAR_CREATED, subscribe_to_background_window};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE,
+        WTS_SESSION_UNLOCK,
+    };
 
-        fn reapply_after_shell_event(reason: &'static str, settle_delay_secs: u64) {
-            log::info!("Re-applying app bars after {reason}");
-            reapply_app_bars();
-            // The first attempt can land before the shell finished its own resume/unlock work.
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(settle_delay_secs));
-                log::info!("Re-applying app bars after {reason} (settled retry)");
-                reapply_app_bars();
-            });
+    fn restore_all_after(reason: &'static str, settle_secs: u64) {
+        log::info!("Re-applying app bars after {reason}");
+        send_app_bar_request(AppBarRequest::RestoreAll).log_error();
+        // The first attempt can land before the shell finished its own resume/unlock work.
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(settle_secs));
+            log::info!("Re-applying app bars after {reason} (settled retry)");
+            send_app_bar_request(AppBarRequest::RestoreAll).log_error();
+        });
+    }
+
+    let taskbar_created = *TASKBAR_CREATED;
+    if taskbar_created == 0 {
+        log::error!("Could not register TaskbarCreated for app bar recovery");
+    }
+    subscribe_to_background_window(move |msg, w_param, _| {
+        if taskbar_created != 0 && msg == taskbar_created {
+            // explorer is still bringing its own windows up; reserve again once it settled
+            restore_all_after("explorer restart", 2);
         }
 
-        subscribe_to_background_window(move |msg, w_param, _| {
-            if taskbar_created != 0 && msg == taskbar_created {
-                reapply_after_shell_event("explorer restart", 2);
-            }
+        let is_resume = msg == WM_POWERBROADCAST
+            && matches!(
+                w_param as u32,
+                PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND
+            );
+        if is_resume {
+            restore_all_after("sleep resume", 3);
+        }
 
-            let is_resume = msg == WM_POWERBROADCAST
-                && matches!(
-                    w_param as u32,
-                    PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND
-                );
-            if is_resume {
-                reapply_after_shell_event("sleep resume", 3);
-            }
-
-            if msg == WM_WTSSESSION_CHANGE && w_param as u32 == WTS_SESSION_UNLOCK {
-                reapply_after_shell_event("session unlock", 3);
-            }
-            Ok(())
-        });
+        if msg == WM_WTSSESSION_CHANGE && w_param as u32 == WTS_SESSION_UNLOCK {
+            restore_all_after("session unlock", 3);
+        }
+        Ok(())
     });
-    LazyLock::force(&WATCH);
+}
+
+fn send_app_bar_request(request: AppBarRequest) -> Result<()> {
+    if APP_BAR_QUEUE.send(request).is_err() {
+        return Err("The app bar queue is closed".into());
+    }
+    Ok(())
+}
+
+fn process_app_bar_requests(rx: crossbeam_channel::Receiver<AppBarRequest>) {
+    let mut bars: HashMap<String, BarReservation> = HashMap::new();
+    for request in rx {
+        match request {
+            AppBarRequest::Register {
+                label,
+                mut reservation,
+            } => {
+                reservation.confirmed_shell = bars
+                    .get(&label)
+                    .filter(|old| old.hwnd == reservation.hwnd)
+                    .and_then(|old| old.confirmed_shell);
+                if let Err(error) = reservation.apply() {
+                    log::error!("Failed to register app bar {label}: {error}");
+                }
+                bars.insert(label, reservation);
+            }
+            AppBarRequest::Unregister { label, hwnd } => {
+                AppBarData::from_handle(HWND(hwnd as _)).remove();
+                if bars.get(&label).is_some_and(|bar| bar.hwnd == hwnd) {
+                    bars.remove(&label);
+                }
+            }
+            AppBarRequest::RestoreAll => restore_app_bars(&mut bars),
+        }
+    }
+}
+
+fn restore_app_bars(bars: &mut HashMap<String, BarReservation>) {
+    bars.retain(|label, bar| {
+        // A monitor disconnect or widget reload may have destroyed the window
+        // since it requested its reservation.
+        let alive = get_app_handle()
+            .get_webview_window(label)
+            .and_then(|window| hwnd(&window).ok())
+            .is_some_and(|current| current.0 as isize == bar.hwnd);
+        if alive {
+            match bar.apply() {
+                Ok(()) => {
+                    log::debug!("Reapplied app bar reservation after TaskbarCreated: {label}")
+                }
+                Err(error) => log::warn!("Failed to restore app bar {label}: {error}"),
+            }
+        }
+        alive
+    });
 }
 
 /// Makes the webview render 1 CSS px = 1 physical px (`devicePixelRatio` = 1) on every monitor.
@@ -413,5 +411,28 @@ fn to_win32_rect(rect: &Rect) -> RECT {
         top: rect.top,
         right: rect.right,
         bottom: rect.bottom,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_confirmed_registration_on_the_current_shell_is_a_duplicate() {
+        let mut bar = BarReservation {
+            hwnd: 1,
+            rect: RECT::default(),
+            edge: NativeEdge::Top,
+            confirmed_shell: None,
+        };
+        assert!(bar.confirm_registration(10, false).is_err());
+        assert!(bar.confirm_registration(10, false).is_err());
+        assert!(bar.confirm_registration(10, true).is_ok());
+        assert!(bar.confirm_registration(10, false).is_ok());
+        assert!(bar.confirm_registration(20, false).is_err());
+        assert!(bar.confirm_registration(20, false).is_err());
+        assert!(bar.confirm_registration(20, true).is_ok());
+        assert!(bar.confirm_registration(20, false).is_ok());
     }
 }
