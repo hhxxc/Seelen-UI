@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type SysTrayIcon, SystrayIconAction } from "@seelen-ui/lib/types";
+  import { type Alignment, type SysTrayIcon, SystrayIconAction } from "@seelen-ui/lib/types";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { invoke, SeelenCommand } from "@seelen-ui/lib";
   import { createSortable } from "@dnd-kit/svelte/sortable";
@@ -9,9 +9,18 @@
   interface Props {
     item: SysTrayIcon;
     index: number;
+    placement: {
+      alignX: Alignment;
+      alignY: Alignment;
+      originX: number;
+    };
   }
 
-  let { item, index }: Props = $props();
+  let { item, index, placement }: Props = $props();
+
+  const label = $derived(
+    item.tooltip || item.guid || `${item.windowHandle?.split("_")[0]}::${item.uid}`,
+  );
 
   const sortable = createSortable({
     get id() {
@@ -63,6 +72,10 @@
   <button
     class="system-tray-item"
     data-skin="transparent"
+    title={label}
+    data-tooltip-align-x={placement.alignX}
+    data-tooltip-align-y={placement.alignY}
+    data-tooltip-origin-x={placement.originX}
     onclick={(e) => onClick(e, item.sessionId)}
     ondblclick={(e) => onDoubleClick(e, item.sessionId)}
     onauxclick={(e) => {
@@ -112,7 +125,7 @@
     </div>
 
     <span class="system-tray-item-label">
-      {item.tooltip || item.guid || `${item.windowHandle?.split("_")[0]}::${item.uid}`}
+      {label}
     </span>
   </button>
 

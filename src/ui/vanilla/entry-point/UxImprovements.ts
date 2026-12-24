@@ -58,6 +58,24 @@ function handleTooltipInput(e: Event) {
   updateTooltipText(e.currentTarget as HTMLElement);
 }
 
+/**
+ * Resolves the element that declares the tooltip from the element that the pointer
+ * actually entered. Tooltips are usually declared on a container while the pointer
+ * enters its inner elements (icon, label...) first, so walk up to the closest one.
+ */
+function resolveTooltipTarget(raw: EventTarget | null): HTMLElement | null {
+  if (!raw || !(raw instanceof HTMLElement)) {
+    return null;
+  }
+
+  // sliders display their current value instead of a title
+  if (raw instanceof HTMLInputElement && raw.type === "range" && raw.dataset.skin) {
+    return raw;
+  }
+
+  return raw.closest<HTMLElement>("[data-tooltip], [title]");
+}
+
 function setTooltipParentElement(element: HTMLElement) {
   if (lastShownOn) {
     clearTooltipParentElement();
@@ -146,8 +164,13 @@ document.addEventListener(
       return;
     }
 
-    const target = e.target;
-    if (!target || !(target instanceof HTMLElement)) {
+    const target = resolveTooltipTarget(e.target);
+    if (!target) {
+      return;
+    }
+
+    // the pointer only moved between children of the same tooltip owner
+    if (target === lastShownOn) {
       return;
     }
 

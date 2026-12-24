@@ -1,6 +1,7 @@
 <script lang="ts">
   import { state as gState } from "./state.svelte";
   import { invoke, SeelenCommand, Widget } from "@seelen-ui/lib";
+  import { Alignment } from "@seelen-ui/lib/types";
   import { DragDropProvider } from "@dnd-kit/svelte";
   import { move } from "@dnd-kit/helpers";
   import { onDestroy, untrack } from "svelte";
@@ -9,6 +10,22 @@
 
   $effect(() => {
     Widget.getCurrent().ready();
+  });
+
+  // The tooltip is anchored to the outer side of the popover (the side that is not against
+  // the screen border) so it never covers the list it describes.
+  let selfRect = $state(Widget.self.rect);
+  $effect(() => Widget.self.onRectChange((rect) => (selfRect = rect)));
+
+  const tooltipPlacement = $derived.by(() => {
+    const onRightHalf = window.screenX + window.outerWidth / 2 > window.screen.availWidth / 2;
+    // the backend expects integer coordinates in physical pixels
+    const gap = Math.round(8 * (window.devicePixelRatio || 1));
+    return {
+      alignX: onRightHalf ? Alignment.End : Alignment.Start,
+      alignY: Alignment.Center,
+      originX: Math.round(onRightHalf ? selfRect.left - gap : selfRect.right + gap),
+    };
   });
 
   const GUIDS_TO_IGNORE = [
@@ -75,7 +92,7 @@
 <div class={["slu-std-popover", "system-tray"]}>
   <DragDropProvider {manager} onDragOver={handleDragOver} onDragEnd={handleDragEnd}>
     {#each itemsSnapshop as item, index (item.sessionId)}
-      <TrayEntry {item} {index} />
+      <TrayEntry {item} {index} placement={tooltipPlacement} />
     {/each}
   </DragDropProvider>
 </div>
