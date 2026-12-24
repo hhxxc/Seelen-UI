@@ -556,6 +556,13 @@ slu_commands_declaration! {
             #[serde(alias = "hwnd")]
             id: WindowIdentity
         ),
+    // closes the windows and waits until their processes are gone, terminating what lingers
+    // in the background (e.g. tray apps); false when a window stayed open or nothing could be killed
+    WegTerminateApp =
+        @webview()
+        @async()
+        @fallible()
+        weg_terminate_app(windows: Vec<WindowIdentity>) -> bool,
     WegToggleWindowState =
         @webview()
         @fallible()

@@ -4,9 +4,13 @@ use std::path::PathBuf;
 use windows::{
     ApplicationModel::AppInfo,
     Win32::{
-        Foundation::HANDLE,
+        Foundation::{HANDLE, WAIT_TIMEOUT},
+        Storage::FileSystem::SYNCHRONIZE,
         Storage::Packaging::Appx::GetApplicationUserModelId,
-        System::Threading::{PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION},
+        System::Threading::{
+            PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+            WaitForSingleObject,
+        },
     },
 };
 use windows_core::Owned;
@@ -57,16 +61,46 @@ impl NativeProcess {
         WindowsApi::process_creation_time(self.0)
     }
 
+    /// Whether this is still the live process created at `created_at` (0 accepts any).
+    ///
+    /// A terminated process can still be opened by its PID while something keeps a handle to
+    /// it, so creation time alone is not enough: a signaled process object means it exited.
+    pub fn is_running_since(&self, created_at: u64) -> bool {
+        let access = PROCESS_ACCESS_RIGHTS(PROCESS_QUERY_LIMITED_INFORMATION.0 | SYNCHRONIZE.0);
+        let Ok(handle) = WindowsApi::open_process(access, false, self.0) else {
+            return false;
+        };
+        if unsafe { WaitForSingleObject(*handle, 0) } != WAIT_TIMEOUT {
+            return false;
+        }
+        self.created_at()
+            .is_ok_and(|current| created_at == 0 || current == created_at)
+    }
+
     pub fn parent_id(&self) -> Result<u32> {
         WindowsApi::parent_process_id(self.0)
     }
 
     pub fn kill(&self) -> Result<()> {
+        self.taskkill(false)
+    }
+
+    /// Kills the process along with every child process it spawned.
+    pub fn kill_tree(&self) -> Result<()> {
+        self.taskkill(true)
+    }
+
+    fn taskkill(&self, tree: bool) -> Result<()> {
         use std::os::windows::process::CommandExt;
         use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
-        std::process::Command::new("taskkill.exe")
-            .args(["/F", "/PID", &self.0.to_string()])
+        let mut command = std::process::Command::new("taskkill.exe");
+        command.arg("/F");
+        if tree {
+            command.arg("/T");
+        }
+        command
+            .args(["/PID", &self.0.to_string()])
             .creation_flags(CREATE_NO_WINDOW.0)
             .spawn()?;
         Ok(())

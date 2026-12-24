@@ -56,6 +56,11 @@ impl Process {
         self.0.created_at()
     }
 
+    /// Whether this is still the live process created at `created_at` (0 accepts any).
+    pub fn is_running_since(&self, created_at: u64) -> bool {
+        self.0.is_running_since(created_at)
+    }
+
     /// The process that created this one, while it is still running.
     pub fn parent(&self) -> Result<Process> {
         let parent = Process::from_id(self.0.parent_id()?);
@@ -69,6 +74,11 @@ impl Process {
     /// Forcefully terminates the process, without waiting for it.
     pub fn kill(&self) -> Result<()> {
         self.0.kill()
+    }
+
+    /// Like [`Process::kill`] but also terminates every child process.
+    pub fn kill_tree(&self) -> Result<()> {
+        self.0.kill_tree()
     }
 
     pub fn is_seelen(&self) -> bool {

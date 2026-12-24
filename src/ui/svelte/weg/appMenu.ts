@@ -164,25 +164,18 @@ export function getUserApplicationContextMenu(
 }
 
 /**
- * Closes every window of the app and starts it again. The relaunch waits for the windows to go
- * away (or two and a half seconds, whichever comes first) so a single-instance app does not just
- * bring the copy that is still shutting down back to the front. Windows that ignore the close
- * request are left alone instead of being killed: restarting must never throw unsaved work away.
+ * Fully stops the app and starts it again. The windows are closed gracefully, but an app that
+ * stays alive in the background (hiding in the tray) is terminated instead of being brought
+ * back to the front; the relaunch only happens once the old processes are really gone.
+ * Nothing is killed when a window stays open (e.g. a save-changes prompt), and no copy is
+ * launched in that case.
  */
 async function restartItem(item: AppOrFileWegItem, windows: UserAppWindow[]): Promise<void> {
-  const ids = new Set(windows.map((w) => w.id));
-
-  await Promise.all([...ids].map((id) => invoke(SeelenCommand.WegCloseApp, { id })));
-
-  const deadline = Date.now() + 2500;
-  while (Date.now() < deadline) {
-    const running = await invoke(SeelenCommand.GetUserAppWindows);
-    if (!running.some((w) => ids.has(w.id))) {
-      break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 150));
+  const ids = [...new Set(windows.map((w) => w.id))];
+  const stopped = await invoke(SeelenCommand.WegTerminateApp, { windows: ids });
+  if (!stopped) {
+    return;
   }
-
   await launchItem(item, false);
 }
 
