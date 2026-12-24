@@ -62,6 +62,29 @@
   忘重算踩了一次）。重算脚本 `%TEMP%\recalc_sums.py`（比对 walk static 与 SUMS，输出不一致/新增/已删三类），
   改完复核 0 不一致再 `slu.exe restart`。详见 `2026-12-11.md`。
 - NSIS 静默安装在本机不可用，走手工替换 + 重算 `SHA256SUMS`（详见 `2026-11-30.md`）。
+- **2026-12-24 v2.9.0 合并后备查**：
+  - 手工装包时 `static/` 要从 **`src/static`** 镜像（344 文件，与构建期 `SHA256SUMS` 一一对应），
+    **别用 `target/release/static`** —— 那里混着 22 个旧 icons 残留，不在 SUMS 里会触发完整性失败。
+  - 上游 2.9 改了 `src/slu`（`slu event`）和 `src/service`：除了 `npx tauri build --ci --no-sign`，
+    还要 `cargo build --release --bin slu --bin slu-service`，安装时 4 个文件一起换
+    （seelen-ui.exe / slu.exe / slu-service.exe / sluhk.dll）+ dist + static + SHA256SUMS(.sig)。
+  - 换 slu-service 前要先 `slu.exe quit` + `Stop-ScheduledTask -TaskPath '\Seelen\'`，之后 `Start-ScheduledTask` 再启动 exe。
+
+## 上游 v2.9.0 合并后备查（2026-12-24，merge 12d4e7023）
+
+- **AppBar 恢复**：上游改为单线程队列 `APP_BAR_QUEUE` / `BarReservation` / `restore_app_bars`，
+  `app.rs` 启动调 `listen_for_shell_restart()`；fork 旧的 `REGISTERED_BARS` / `reapply_app_bars` /
+  `watch_for_lost_app_bars` 已删。fork 的恢复触发器在 `listen_for_shell_restart` 里：
+  TaskbarCreated(settle 2s) / sleep resume(3s) / session unlock(3s) → `RestoreAll` + settled retry。
+  **别再引入第二套 appbar 注册表**。
+- **widget 生命周期**：上游用 `WebviewCreation`，`start_all_webviews()` 返回 creations **必须在锁外 `.execute()`**
+  （直接丢掉返回值 = 不创建也不编译过，`#[must_use]`）。fork 的 `Arc<WidgetDeployment>` 快照、锁外 suspend/删陈旧、
+  探活 `is_locked` 守卫、wedged webview 重建都在，但走 creations 模式。
+- **上游已自带**：DDC/CI 内屏跳过(#2052，fork 额外保留 `SIMULATED_` 虚拟屏跳过)、explorer 重启 appbar 恢复、
+  tray 闪烁(#2045)、webview 锁外创建/冷启动加固。`checksums.rs` 上游改用 `crate::is_local_dev()`，
+  fork 跳签名补丁仍保留。
+- **seasonal events（默认开）**：`christmas (25/12)` 到 12-25 自动接管主题+壁纸并锁选择器，结束恢复；
+  不想用去 设置 → Extras → Seasonal events 关掉。`slu event list / set <name> / clear` 可手动控制。
 
 ## 换壁纸的性能链路（用户明确抱怨过 3 次，务必别退化）
 
@@ -139,11 +162,12 @@ mask 最易丢的组合。现在按钮上已无任何 filter/opacity 动画，�
 - 脚本：`%TEMP%\scan_fork.py`（HIGH：gh*_/github_pat_/sk-/AKIA/私钥/JWT/URL 内嵌口令/企微 corp id；
   MED：password|secret|token 赋值、内网 IP、`%USERPROFILE%` 本机路径）。跑完看 HIGH 必须为 0。
 - 扫描范围：`origin/master..local-fork`（fork 独有改动 = 我们推上去的全部内容）+ 工作区 + 未跟踪；
-  上游官方历史不重复审。**实际要推的范围看 `fork/fork-patches..local-fork`**（`origin/master` 引用可能很旧，
-  2026-12-14 时 `origin/master..local-fork` 已是 79 个提交）。
-  当前基线：2026-12-14 推到 `f7c9b65ee`，3 提交 / 8 blob，HIGH = 0。
-  MED 只剩误报：memory 笔记里的 `%APPDATA%` / `%LOCALAPPDATA%` 占位符，以及 `lan-ip` 命中 package.json 里的版本号
-  （10.x.y），后者可用 `\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b` 收紧。
+  上游官方历史不重复审。**实际要推的范围看 `fork/fork-patches..local-fork`**。
+  当前基线：2026-12-24 推到 `12d4e7023`（merge 上游 v2.9.0；7 个改动提交 + 1 个合并提交），HIGH = 0。
+  `%TEMP%\scan_fork.py` 在 2026-12-24 已重建（TEMP 被清过）：层 1 HEAD 树全文件、层 2 未跟踪、层 3 fork 提交 patch、
+  层 4 `rev-list --objects fork/fork-patches..HEAD` 的 blob（stdin 喂 batch-check）。
+  待推送范围含 fork 树里的 memory 笔记 → MED 大量 `%APPDATA%`/`%LOCALAPPDATA%` 占位符（已公开，误报可忽略）；
+  另有 hash.yml 的 `password: "9c06d432"` 等 i18n 哈希误报。
 - ⚠️ `scan_fork.py` 的 blob 层要用 **stdin** 喂 sha（`git cat-file --batch-check` 不吃位置参数），
   否则 blobs=0 假通过。
 - ⚠️ **本机 GitHub 直连不通**（github.com:443 TCP 失败，国内站点正常）。
@@ -151,6 +175,8 @@ mask 最易丢的组合。现在按钮上已无任何 filter/opacity 动画，�
   clash-verge 的 mihomo 实际监听在 **`127.0.0.1:45097`**（2026-12-07 实测有效）。
   找法：`Get-NetTCPConnection -State Listen` 按 `verge-mihomo`/`clash-verge` 的 PID 反查端口，
   再 `git -c http.proxy=http://127.0.0.1:<port> ls-remote` 试。**用 `-c` 临时指定，别写进 git config。**
+  2026-12-24 实测：mihomo 监听 `127.0.0.1:7897`；`curl -x http://127.0.0.1:7897` schannel 握手失败，
+  但 `curl -x socks5h://127.0.0.1:7897` 与 `git fetch` 直连都通（直连时好时坏，先试直连再试 socks5h / openssl）。
 
 - 推送后确认：`git ls-remote --heads fork refs/heads/fork-patches` 要和本地 HEAD 一致。
 
