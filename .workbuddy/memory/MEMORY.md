@@ -2,6 +2,11 @@
 
 ## 灵动岛 `@seelen/island`（本项目自研部件）
 
+> **2026-12-19：已停用。** 用户在 `settings.json` 里 `byWidget["@seelen/island"].enabled = false`
+> （备份 `settings.json.bak-20261219-disable-island`），改用外部独立应用 **NodeLane Island**
+> （程序目录 `D:\soft-install\NodeLane Island\island.exe`；配置 `%APPDATA%\Island\config.toml`）
+> 承担灵动岛。以下旧说明仅备查，别再去改它。
+
 - 定位：**只做消息提醒**。不做媒体、不做常驻时钟、不常驻屏幕。
 - 出现时机：收到新通知 → 顶部中间展开 6 秒；点击激活通知，× 收起；全屏窗口在前时不弹。
 - 隐藏方式：**窗口保持 visible、CSS 缩到 1×1**。绝不能用 `Widget.self.hide()` —— WebView2 会挂起渲染进程，
@@ -31,6 +36,12 @@
   细节（id 必须以 `@user/` 开头、`thumbnailFilename` 对图片必填等）见 `2026-12-06.md`。
 - 用户的 4K 收藏原图在 `F:\ThinkbookUserData\Pictures\壁纸_4K`（附 `来源说明.txt` 台账），
   导入库时**只复制、不动原图**。
+- **自动导入（2026-12-19 起）**：`src/background/state/application/wallpaper_import.rs` 监听
+  `%APPDATA%\com.seelen.seelen-ui\wallpaper-import-folders.txt` 里列的目录（现为上面的 `壁纸_4K`），
+  新下载的图/视频自动复制进库（去 `【…】` 前缀作 displayName）、生成缩略图、追加进所有可见集合，
+  状态记在 `wallpaper-import-state.json`（按源路径+size+mtime 去重；库里已有同名同大小文件只记录不导）。
+  以后用户说"又加了壁纸"：若文件已在源目录 → 走自动导入，查日志 `wallpaper_import` 行 + 集合数量即可；
+  若要手工命名/描述仍可手动落盘（见 `2026-12-06.md`）。
 
 ## 构建/安装（本机）
 
@@ -46,6 +57,10 @@
   要用 `Stop-ScheduledTask -TaskPath "\Seelen\"` + `Start-ScheduledTask`。
 - 手工装包要同时换 `dist/`（UI 产物）和 `static/`，`SHA256SUMS` 只覆盖 `static/**`；
   从 2026-12-06 起，`static/static/...` 这类**嵌套副本会在启动时自动删除**，不再卡在完整性弹窗。
+- ⚠️ **手拷任何 `static/**` 文件后，必须重算 `SHA256SUMS`**（`<sha256>  <相对路径>` 格式）。
+  否则下次启动弹「文件完整性检查失败」拒绝运行（2026-12-12 因手拷 toolbar-plugin.js + fancy-toolbar.scss
+  忘重算踩了一次）。重算脚本 `%TEMP%\recalc_sums.py`（比对 walk static 与 SUMS，输出不一致/新增/已删三类），
+  改完复核 0 不一致再 `slu.exe restart`。详见 `2026-12-11.md`。
 - NSIS 静默安装在本机不可用，走手工替换 + 重算 `SHA256SUMS`（详见 `2026-11-30.md`）。
 
 ## 换壁纸的性能链路（用户明确抱怨过 3 次，务必别退化）
@@ -66,16 +81,45 @@
 
 - `settings.json` → `byWidget["@seelen/wallpaper-manager"].defaultCollection` 指向哪个集合，
   `next/prev` 就在哪个集合里轮播。**集合只有 1 张 = 永远不换图**。
-- 在设置页"启用"某张壁纸资源时，后端会**自动建一个 hidden 的单壁纸集合**并把 `default_collection` 指过去
-  （`src/background/resources/mod.rs`）→ 用户随手点一张壁纸，`next/prev` 就废了。
-  想轮播得自己建多壁纸集合并指向它。
-- 库里有几张壁纸就建几个成员的集合（本机当前 8 张，集合 id `75cc5941-…`，可见）。
+- 在设置页"应用/启用"某张壁纸时，会**自动建一个 hidden 的单壁纸集合**并把 `default_collection` 指过去
+  → 用户随手点一张壁纸，`next/prev` 就废了。**两处来源**：后端 `src/background/resources/mod.rs:365`
+  （集合名写死 `"-"`）和前端 `settings/modules/resources/Widget/Wall/application.ts:180`
+  `getOrCreateHiddenCollection()`（集合名 = 壁纸名）。看到 name 是壁纸名 → 是前端那条路径。
+  排查判据：`next` 不换图时先看 `defaultCollection` 指向的集合有几张。
+- 库里有几张壁纸就建几个成员的集合（2026-12-14 起 14 张，集合 `75cc5941-…` 已改名「全部壁纸」，可见）。
 - ⚠️ **壁纸主色可能和系统强调色撞色**（`a980b709` 取出来正好是 `#7B5426`），
   看起来像"回落到系统色"，其实是壁纸自己的颜色 —— 判断"是否回落"要看**后端 accent 是不是 null**，
   不能只看 CSS 变量的颜色。
 - 删除壁纸要走 `invoke("remove_resource", {kind:"Wallpaper", id})`（bundled widget 调用不弹权限框），
   **它不会清理 `settings.json` 里的 `wallpaperCollections`** → 集合里的 id 要自己剔掉，否则悬空引用。
 
+
+## 术语澄清（2026-12-11）
+
+用户说的**"顶部 dock" = fancy-toolbar**（`position: Top`），不是 `@seelen/weg`。
+当前 weg 是 `position: Bottom` + `hideMode: Always`，跟顶栏问题无关。别再往 weg 上查。
+
+### 顶栏微信未读提示：右上角红点角标（2026-12-14 定，用户两次否决闪烁/圆点）
+
+`button[style*="--tb-tray-weixin"]::after` 画 **5px 红色**（`--color-red-600`）角标压在图标右上角，
+外加 1.5px `--slu-std-bg-color` 镂空描边；开关是 `:root[data-weixin-unread]`
+（`fancy-toolbar/App.svelte` 用 `toggleAttribute` 写）。**常亮不闪。**
+
+**别再改回动效或图标下方的点**：① 最初的 outline 圆环比按钮大 4px、被 `.ft-bar` 的 `overflow: hidden`
+裁成 `{ }`，再加 900ms 频闪 → 用户说"太丑"；② 换成图标下方强调色小圆点 → 用户说"不美观、不直观"。
+成熟做法是右上角角标（macOS/手机/Win11 徽章）。**别用强调色**：用户强调色是棕黄，压绿色图标看不清。
+角标不能超出按钮的 4px padding（超出即被裁）。详见 `2026-12-14.md`。
+
+#### 历史：`.ft-image-mask` 黑块机制（已确认，未复现）
+
+`Unknown.svelte` 里 `isMask` 图标渲染 `<span class="ft-image-mask">`，底色由主题给
+`var(--slu-std-fg-color)` = **`oklch(0.18 0 0)` 近黑`** → **mask 一失效就是一块纯黑方块**。
+当时的闪烁把 `filter: drop-shadow` 加在祖先 Button 上，"祖先 filter + 后代 mask" 是 Chromium 里
+mask 最易丢的组合。现在按钮上已无任何 filter/opacity 动画，这条路径不再触发。详见 `2026-12-11.md`。
+
+⚠️ **别再造合成样本复现**：10 轮探针（真实关键帧+全按钮、opacity 淡入淡出、mask 重载窗口期）
+全部无黑块。合成 span 走不到真实 `convertFileSrc`/`asset.localhost` + 主题 scoped class 路径。
+要复现必须**让真实微信图标进入未读状态**。
 
 ## 排查手法（本项目屡试不爽）
 
@@ -95,8 +139,13 @@
 - 脚本：`%TEMP%\scan_fork.py`（HIGH：gh*_/github_pat_/sk-/AKIA/私钥/JWT/URL 内嵌口令/企微 corp id；
   MED：password|secret|token 赋值、内网 IP、`%USERPROFILE%` 本机路径）。跑完看 HIGH 必须为 0。
 - 扫描范围：`origin/master..local-fork`（fork 独有改动 = 我们推上去的全部内容）+ 工作区 + 未跟踪；
-  上游官方历史不重复审。当前基线：47 提交 / 419 blob，HIGH = 0。
-  MED 只剩两类误报：`lan-ip` 命中 package.json 里的版本号（10.x.y），可用 `\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b` 收紧。
+  上游官方历史不重复审。**实际要推的范围看 `fork/fork-patches..local-fork`**（`origin/master` 引用可能很旧，
+  2026-12-14 时 `origin/master..local-fork` 已是 79 个提交）。
+  当前基线：2026-12-14 推到 `f7c9b65ee`，3 提交 / 8 blob，HIGH = 0。
+  MED 只剩误报：memory 笔记里的 `%APPDATA%` / `%LOCALAPPDATA%` 占位符，以及 `lan-ip` 命中 package.json 里的版本号
+  （10.x.y），后者可用 `\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b` 收紧。
+- ⚠️ `scan_fork.py` 的 blob 层要用 **stdin** 喂 sha（`git cat-file --batch-check` 不吃位置参数），
+  否则 blobs=0 假通过。
 - ⚠️ **本机 GitHub 直连不通**（github.com:443 TCP 失败，国内站点正常）。
   代理端口是**变的**，别记死：本地 `9696` / `7890` / 路由器上的代理全挂时，
   clash-verge 的 mihomo 实际监听在 **`127.0.0.1:45097`**（2026-12-07 实测有效）。
@@ -136,3 +185,6 @@
   ex=`0x080c0038`、alpha=255、cloaked=0）。
 - 探针可以直接读 DOM 几何：`#root` 的 `getBoundingClientRect` + `getComputedStyle().transform`、
   `.taskbar` 的 class、`.weg-items` 子元素数 —— 比猜 CSS 快得多。
+- ⚠️ **截图取证前先确认屏幕是亮的**：2026-12-11 排查中途屏幕熄屏/锁屏，
+  `ImageGrab.grab` 返回**全黑**（Seelen + explorer 进程都正常存活），白跑好几轮。
+  判据：全屏采样绝大多数像素为 `(0,0,0)` → 是熄屏，不是渲染问题。
