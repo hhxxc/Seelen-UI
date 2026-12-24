@@ -87,11 +87,33 @@ $effect.root(() => {
   });
 });
 
+/**
+ * `ABM_NEW` is occasionally refused while the shell is still tearing down the previous
+ * instance (a restart does exactly that). Without a retry the work area stays unreserved and
+ * maximized windows end up underneath the toolbar, so give the stale registration time to go
+ * away. The geometry is re-read on every attempt in case a monitor or setting changed meanwhile.
+ */
+async function registerAppBar(attempt = 0): Promise<void> {
+  const rect = settingsState.widgetRect;
+  const edge = settingsState.position as unknown as AppBarEdge;
+  try {
+    await invoke(SeelenCommand.RegisterAppBar, { rect, edge });
+  } catch (error) {
+    if (settingsState.hideMode !== HideMode.Never && !isTouchPrimary.value) {
+      return; // autohide was enabled while we were waiting, there is nothing to reserve
+    }
+    if (attempt >= 4) {
+      console.error("Failed to reserve the toolbar's screen space:", error);
+      return;
+    }
+    setTimeout(() => void registerAppBar(attempt + 1), 800 * (attempt + 1));
+  }
+}
+
 async function updateWidgetPosition() {
   const rect = widgetRect;
   const isTouch = isTouchPrimary.value;
   const hideMode = settingsState.hideMode;
-  const position = settingsState.position;
   const isReady = settingsState.isReady;
 
   await Widget.self.setPosition(rect);
@@ -101,10 +123,7 @@ async function updateWidgetPosition() {
   }
 
   if (hideMode === HideMode.Never || isTouch) {
-    await invoke(SeelenCommand.RegisterAppBar, {
-      rect,
-      edge: position as unknown as AppBarEdge,
-    });
+    await registerAppBar();
   } else {
     await invoke(SeelenCommand.UnregisterAppBar);
   }
