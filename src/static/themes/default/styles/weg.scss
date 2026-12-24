@@ -24,6 +24,31 @@
   }
 }
 
+/* The built-in attention tint is easy to miss: an unread message also rings and bounces the icon
+   until the app is opened. Both effects stay inside the item box so overflow never clips them. */
+@keyframes weg-item-message-ring {
+  from {
+    outline-color: transparent;
+  }
+  to {
+    outline-color: var(--slu-std-ui-color);
+  }
+}
+
+@keyframes weg-item-message-bounce {
+  0%,
+  55%,
+  100% {
+    transform: translateY(0);
+  }
+  20% {
+    transform: translateY(-5px);
+  }
+  35% {
+    transform: translateY(-1px);
+  }
+}
+
 @keyframes shadow-on-horizontal-scroll {
   from {
     box-shadow: inset -20px 0 15px -10px #{"hsl(var(--shadow-color) / 0.5)"};
@@ -288,6 +313,25 @@
 
   &:has(.weg-item-icon[data-shape="square"]) {
     padding: 0;
+  }
+
+  &.weg-item-message {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    animation: weg-item-message-ring 900ms ease-in-out infinite alternate;
+
+    .weg-item-icon {
+      animation: weg-item-message-bounce 1.6s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      outline-color: var(--slu-std-ui-color);
+
+      .weg-item-icon {
+        animation: none;
+      }
+    }
   }
 
   .weg-item-attention-indicator {

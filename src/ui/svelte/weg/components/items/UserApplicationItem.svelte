@@ -6,10 +6,11 @@
   import type { AppOrFileWegItem } from "../../types.ts";
   import { settingsState } from "../../state/settings.svelte.ts";
   import { focused, windowsState } from "../../state/windows.svelte.ts";
+  import { interactables, notifications } from "../../state/getters.svelte.ts";
   import { getUserApplicationContextMenu, launchItem } from "../../appMenu.ts";
   import { hoverPreviewDelay, onHoverPreviewItemLeave, triggerPreviewWidget } from "../../previewWidget.ts";
   import { CssHandled } from "libs/ui/svelte/utils/animations.ts";
-  import { getBadge } from "../../state/badge.svelte.ts";
+  import { getBadge, hasUnreadMessage } from "../../state/badge.svelte.ts";
   import Icon from "libs/ui/svelte/components/Icon/Icon.svelte";
   import { onDestroy } from "svelte";
 
@@ -33,6 +34,14 @@
     isFlashing || windows.some((w) => w.attention === WindowAttention.Highlighted),
   );
 
+  /** toasts already in the action center at startup are old news, only newer ones blink */
+  let readAt = $state(Date.now());
+  const hasMessage = $derived(
+    hasUnreadMessage(item, interactables.value, notifications.value, readAt),
+  );
+  /** the faint built-in indicator stays; this is the visible "you have a message" cue */
+  const blinking = $derived(needsAttention || hasMessage);
+
   let itemEl: HTMLDivElement | null = $state(null);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   function cancelHover() {
@@ -53,6 +62,8 @@
 
   function onClick() {
     cancelHover();
+    // opening the app counts as reading the message, so the icon stops blinking
+    readAt = Date.now();
     if (windows.length > 1) {
       triggerPreviewWidget(itemEl!, windows);
       return;
@@ -103,6 +114,7 @@
     role="menuitem"
     tabindex="0"
     class="weg-item"
+    class:weg-item-message={blinking}
     data-tooltip={windows.length ? undefined : item.displayName}
     data-tooltip-origin-y={settingsState.tooltipOrigin.y}
     data-tooltip-origin-x={settingsState.tooltipOrigin.x}
