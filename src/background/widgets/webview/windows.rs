@@ -15,7 +15,7 @@ use windows::Win32::{
         GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetTopWindow, GetWindow, GetWindowLongW, IsWindow,
         PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, RegisterWindowMessageW, SPI_GETWORKAREA,
         SWP_ASYNCWINDOWPOS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
-        WM_POWERBROADCAST,
+        WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK,
     },
 };
 
@@ -247,19 +247,28 @@ pub fn reapply_app_bars() {
             .with_rect(to_win32_rect(&bar.rect))
             .with_edge(to_native_edge(bar.edge));
 
-        if app_bar.register() {
-            let reserved = app_bar.set_pos();
-            log::info!("App bar re-registered after the shell forgot it (set_pos={reserved})");
-        } else {
-            log::error!("Failed to re-register an App Bar");
-        }
+        // ABM_NEW refuses an already-registered hwnd, but ABM_SETPOS is still needed then: the
+        // shell can keep the registration while dropping its reserved work area during resume.
+        // Conversely, if the registration really was dropped, ABM_NEW restores it before SETPOS.
+        let registered = app_bar.register();
+        let reserved = app_bar.set_pos();
+        log::info!(
+            "App bar re-applied after the shell forgot it (hwnd={} register={} set_pos={} work_area={:?})",
+            bar.hwnd,
+            registered,
+            reserved,
+            current_work_area(),
+        );
     }
 }
 
-/// Listens for the two things that make the shell forget the app bars, and re-applies them.
+/// Listens for the events that make the shell forget the app bars, and re-applies them.
 ///
 /// - a resume from sleep (`WM_POWERBROADCAST`), which drops the registrations while the windows
 ///   keep drawing;
+/// - the session unlock that follows a lid resume (`WM_WTSSESSION_CHANGE`). This is a separate,
+///   later reset: the last resume retry can succeed before unlock and still leave a full-screen
+///   work area afterwards;
 /// - an explorer restart (`TaskbarCreated`, broadcast to every top level window). This one matters
 ///   most on this fork: Seelen hides the native taskbar on startup, the shell restarts right after
 ///   the toolbar registered, and the reservation was gone before the first maximized window
@@ -271,14 +280,20 @@ pub fn watch_for_lost_app_bars() {
         let taskbar_created =
             unsafe { RegisterWindowMessageW(windows::core::w!("TaskbarCreated")) };
 
+        fn reapply_after_shell_event(reason: &'static str, settle_delay_secs: u64) {
+            log::info!("Re-applying app bars after {reason}");
+            reapply_app_bars();
+            // The first attempt can land before the shell finished its own resume/unlock work.
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(settle_delay_secs));
+                log::info!("Re-applying app bars after {reason} (settled retry)");
+                reapply_app_bars();
+            });
+        }
+
         subscribe_to_background_window(move |msg, w_param, _| {
             if taskbar_created != 0 && msg == taskbar_created {
-                reapply_app_bars();
-                // explorer is still bringing its own windows up; reserve again once it settled
-                std::thread::spawn(|| {
-                    std::thread::sleep(std::time::Duration::from_secs(2));
-                    reapply_app_bars();
-                });
+                reapply_after_shell_event("explorer restart", 2);
             }
 
             let is_resume = msg == WM_POWERBROADCAST
@@ -286,14 +301,12 @@ pub fn watch_for_lost_app_bars() {
                     w_param as u32,
                     PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND
                 );
-
             if is_resume {
-                reapply_app_bars();
-                // The first attempt can land before the shell finished its own resume work.
-                std::thread::spawn(|| {
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                    reapply_app_bars();
-                });
+                reapply_after_shell_event("sleep resume", 3);
+            }
+
+            if msg == WM_WTSSESSION_CHANGE && w_param as u32 == WTS_SESSION_UNLOCK {
+                reapply_after_shell_event("session unlock", 3);
             }
             Ok(())
         });
