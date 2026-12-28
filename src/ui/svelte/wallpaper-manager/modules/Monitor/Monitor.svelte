@@ -163,6 +163,19 @@
     extended ? "100%" : `${(relativeRect.bottom - relativeRect.top) / monitor.scaleFactor}px`,
   );
 
+  // physical size the wallpaper is rendered at; must match the backend display copy target
+  const renderSize = $derived.by<[number, number] | undefined>(() => {
+    const all = monitors.all;
+    if (all.length === 0) return undefined;
+    if (extended) {
+      const desktop = monitors.desktopRect;
+      return [desktop.right - desktop.left, desktop.bottom - desktop.top];
+    }
+    const w = Math.max(...all.map((m) => m.rect.right - m.rect.left));
+    const h = Math.max(...all.map((m) => m.rect.bottom - m.rect.top));
+    return [w, h];
+  });
+
   function onSlotLoad(slot: "a" | "b") {
     if (slot === activeSlot) {
       currentWasLoaded = true;
@@ -185,6 +198,7 @@
       <Wallpaper
         definition={slotAWallpaper}
         config={slotAWallpaperConfig}
+        {renderSize}
         onLoad={() => onSlotLoad("a")}
         paused={slotAOut || gState.isPaused(monitor.id)}
         muted={slotAOut || gState.muted || !monitor.isPrimary}
@@ -199,6 +213,7 @@
       <Wallpaper
         definition={slotBWallpaper}
         config={slotBWallpaperConfig}
+        {renderSize}
         onLoad={() => onSlotLoad("b")}
         paused={slotBOut || gState.isPaused(monitor.id)}
         muted={slotBOut || gState.muted || !monitor.isPrimary}

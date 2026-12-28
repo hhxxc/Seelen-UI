@@ -16,6 +16,7 @@
     paused,
     static: staticProp,
     muted,
+    renderSize,
   }: BaseProps = $props();
 
   let loaded = $state(false);
@@ -39,7 +40,7 @@
 <div class="wallpaper-container" class:rendering={loaded} class:will-unrender={out}>
   {#if definition}
     {#if definition.type === WallpaperKind.Image}
-      <ImageWallpaper {definition} {config} onLoad={handleLoad} />
+      <ImageWallpaper {definition} {config} {renderSize} onLoad={handleLoad} />
     {:else if definition.type === WallpaperKind.Video}
       {#if staticProp && definition.thumbnailFilename}
         <ImageWallpaper

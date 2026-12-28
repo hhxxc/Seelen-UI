@@ -11,20 +11,22 @@ const _currentMonitor = $derived.by(() => {
   return monitor;
 });
 
+/** tolerance for the cursor being a couple of pixels outside the monitor */
+const EDGE_BAND_CSS_PX = 8;
 const THRESHOLD = 2;
-function inRange(value: number, origin: number) {
-  return value >= origin - THRESHOLD && value <= origin + THRESHOLD;
-}
 
+// The old 2 device pixel band was barely one CSS pixel at 150% scaling, so autohide was almost
+// impossible to reveal (same issue as the dock had). Measure the reveal band in CSS pixels instead.
 const _mouseAtEdge = $derived.by((): FancyToolbarSide | null => {
   const box = _currentMonitor.rect;
+  const band = Math.round(EDGE_BAND_CSS_PX * (_currentMonitor.scaleFactor || 1));
   const x = mousePos.value[0];
   const y = mousePos.value[1];
 
   const isOutHorizontally = x < box.left || x > box.right;
   if (!isOutHorizontally) {
-    if (inRange(y, box.top)) return FancyToolbarSide.Top;
-    if (inRange(y, box.bottom - 1)) return FancyToolbarSide.Bottom;
+    if (y >= box.top - THRESHOLD && y <= box.top + band) return FancyToolbarSide.Top;
+    if (y >= box.bottom - 1 - band && y <= box.bottom + THRESHOLD) return FancyToolbarSide.Bottom;
   }
 
   return null;

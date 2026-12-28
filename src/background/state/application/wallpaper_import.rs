@@ -319,10 +319,8 @@ async fn import_one(path: &Path, state: &mut ImportState) -> Result<bool> {
     wallpaper.metadata.display_name = ResourceText::En(display_name.clone());
     wallpaper.save().await?;
 
-    // generates and persists the thumbnail for images (and upserts the updated resource)
-    thumbnails::ensure_thumbnail(wallpaper.clone())
-        .await
-        .ok_logged();
+    // generates and persists the thumbnail (and display copy) for images
+    thumbnails::ensure_generated_assets(wallpaper.clone()).await;
 
     // keep every visible collection complete so new downloads join the rotation too
     let id = wallpaper.id.clone();

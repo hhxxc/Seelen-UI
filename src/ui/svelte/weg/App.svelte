@@ -18,12 +18,11 @@
   );
 
   const showWidget = $derived(!topWindowIsFullscreen || focusedIsAppsMenu);
+  // Keep the window shown and hide it with CSS. `Widget.self.hide()` destroys the window visibility
+  // on the WebView2 side, and a hidden WebView2 can suspend its renderer process, leaving the dock
+  // unresponsive / events silent until the app is restarted (same pitfall the island hit).
   const setWidgetVisibility = debounce((value: boolean) => {
-    if (value) {
-      Widget.self.show();
-    } else {
-      Widget.self.hide();
-    }
+    document.documentElement.toggleAttribute("data-fullscreen-hidden", !value);
   }, 100);
 
   $effect(() => {
@@ -33,7 +32,7 @@
   });
 
   onMount(() => {
-    Widget.self.ready({ show: false }).then(() => {
+    Widget.self.ready().then(() => {
       settingsState.isReady = true;
     });
   });

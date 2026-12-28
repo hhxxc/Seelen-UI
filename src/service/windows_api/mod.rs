@@ -177,14 +177,23 @@ impl WindowsApi {
         let mut attempt = 0;
         let class = WindowsString::from_str("Shell_TrayWnd");
         unsafe {
-            // wait for native shell until 50 attempts or 5 seconds
-            while FindWindowW(class.as_pcwstr(), None).is_err() && attempt < 50 {
+            // A slow cold boot can take well over a minute until explorer creates the taskbar.
+            // Launching Seelen UI before the shell exists makes every app bar registration fail
+            // and forces widget startup to compete with explorer for disk/CPU, so wait up to 2
+            // minutes (logging every 10s) instead of only 5 seconds.
+            while FindWindowW(class.as_pcwstr(), None).is_err() && attempt < 1200 {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 attempt += 1;
+                if attempt % 100 == 0 {
+                    log::info!(
+                        "Still waiting for native shell ({:.0}s)...",
+                        attempt as f32 / 10.0
+                    );
+                }
             }
         }
-        if attempt >= 50 {
-            log::warn!("Native shell not found after 5 seconds, continuing anyway...");
+        if attempt >= 1200 {
+            log::warn!("Native shell not found after 120 seconds, continuing anyway...");
         }
         log::info!("Native shell found, continueing setup...");
     }

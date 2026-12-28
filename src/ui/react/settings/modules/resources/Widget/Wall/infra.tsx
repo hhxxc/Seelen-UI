@@ -77,6 +77,7 @@ export function WallSettings() {
               onChange={(value) => setDefaultWallpaperCollection(value)}
               placeholder="-"
               disabled={locked}
+              allowWallpapers={false}
             />
           }
         />

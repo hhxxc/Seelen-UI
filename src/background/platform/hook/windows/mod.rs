@@ -66,7 +66,10 @@ extern "system" fn raw_win_event_hook_recv(
     // deprecated code refactor this on future.
     if FULL_STATE.load().is_weg_enabled() {
         // raw events should be only used for a fastest and immediately processing
-        SeelenWeg::process_raw_win_event(event, origin).log_error();
+        if let Err(err) = SeelenWeg::process_raw_win_event(event, origin) {
+            // windows can disappear between the event and this call (invalid window handle)
+            log::debug!("Failed to process raw window event: {err:?}");
+        }
     }
 
     let event = WinEvent::from(event);

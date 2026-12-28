@@ -3,11 +3,28 @@
   import type { DefinedWallProps } from "../types";
   import { getWallpaperStyles } from "../utils";
 
-  let { definition, config, onLoad }: DefinedWallProps = $props();
+  let { definition, config, onLoad, renderSize }: DefinedWallProps = $props();
 
   const imageSrc = $derived(convertFileSrc(definition.metadata.path + "\\" + definition.filename!));
 
+  // backend-generated desktop-sized copy; falls back to the original when missing (e.g. the
+  // source is already small enough or the copy is still being generated)
+  const renderSrc = $derived(
+    renderSize && definition.filename
+      ? convertFileSrc(
+        `${definition.metadata.path}\\render_${renderSize[0]}x${renderSize[1]}.jpg`,
+      )
+      : null,
+  );
+  const renderKey = $derived(renderSize ? `${definition.id}|${renderSize[0]}x${renderSize[1]}` : null);
+  let failedRenderKey = $state<string | null>(null);
+  const src = $derived(renderSrc && failedRenderKey !== renderKey ? renderSrc : imageSrc);
+
   function handleError(e: Event) {
+    if (renderSrc && failedRenderKey !== renderKey) {
+      failedRenderKey = renderKey;
+      return;
+    }
     const target = e.target as HTMLImageElement;
     console.error("Image failed to load:", {
       src: imageSrc,
@@ -21,7 +38,7 @@
   id={definition.id}
   class="wallpaper"
   style={getWallpaperStyles(config)}
-  src={imageSrc}
+  {src}
   crossOrigin="anonymous"
   onload={onLoad}
   onerror={handleError}

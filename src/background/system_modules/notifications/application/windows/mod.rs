@@ -99,7 +99,9 @@ impl NotificationsSystem for WindowsNotifications {
         )) {
             Ok(token) => self.changed_token = Some(token),
             Err(error) => {
-                log::warn!("Failed to register winrt notification change handler: {error}");
+                // Expected on win32 apps (the WinRT change event only works for MSIX/UWP); the
+                // polling fallback below takes over, so this is not a startup problem.
+                log::debug!("Failed to register winrt notification change handler: {error}");
                 // instead we poll the notifications
                 self.polling = Some(spawn_polling(on_event.clone())?);
             }

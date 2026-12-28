@@ -45,7 +45,6 @@ body {
   padding: var(--config-margin);
 
   transition: transform 0.2s ease-in-out;
-
   &:not(:hover) {
     &:has(.taskbar.hidden.left) {
       transform: translate(calc(var(--dock-size) * -1), 0);
@@ -63,6 +62,12 @@ body {
       transform: translate(0, var(--dock-size));
     }
   }
+}
+
+/* Fullscreen app in front: hide the dock with CSS instead of hiding the native window
+   (a hidden WebView2 can suspend its renderer and stop delivering events to the dock). */
+:root[data-fullscreen-hidden] #root {
+  display: none;
 }
 
 /** Taskbar Styles */

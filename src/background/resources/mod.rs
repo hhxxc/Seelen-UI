@@ -366,7 +366,12 @@ impl ResourceManager {
                             .settings
                             .set_widget_enabled(&WidgetId::from(id.clone()), true);
                     }
-                    ResourceKind::Wallpaper => {
+                    // only use a single-wallpaper collection as default when none exists yet;
+                    // replacing an existing default breaks the rotation (next/prev) by pinning
+                    // it to a one-item collection.
+                    ResourceKind::Wallpaper
+                        if state.settings.by_widget.wall.default_collection.is_none() =>
+                    {
                         let collection = WallpaperCollection {
                             id: Uuid::new_v4(),
                             name: "-".to_owned(),

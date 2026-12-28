@@ -29,10 +29,11 @@ type Platform = windows::WindowsClipboard;
 const MAX_ENTRIES: usize = 200;
 /// A single entry larger than this (approximate, in bytes) is dropped instead
 /// of being stored, to avoid unbounded memory/disk usage from huge copies.
-const MAX_ENTRY_BYTES: usize = 25 * 1024 * 1024;
+const MAX_ENTRY_BYTES: usize = 10 * 1024 * 1024;
 /// Total approximate size of all stored entries. Oldest entries are evicted
-/// once this is exceeded.
-const MAX_TOTAL_BYTES: usize = 200 * 1024 * 1024;
+/// once this is exceeded. Kept small: the whole store is decrypted and loaded
+/// into memory at startup, and images dominate it.
+const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
 /// How long to wait after the last change before persisting to disk.
 const PERSIST_DEBOUNCE: Duration = Duration::from_secs(2);
 
@@ -81,6 +82,17 @@ impl ClipboardManager {
         }
         for id in store.pinned_ids {
             self.pinned_ids.upsert(id, ());
+        }
+
+        // apply the size limits to history persisted under older thresholds
+        let before = self.entries.len();
+        self.evict_if_needed();
+        if self.entries.len() != before {
+            log::debug!(
+                "[clipboard] pruned {} oversized/old entries on load",
+                before - self.entries.len()
+            );
+            Self::request_persist();
         }
 
         self.platform.init(Self::on_platform_event)?;

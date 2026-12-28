@@ -79,7 +79,12 @@ impl AppPreviewsSystem for WindowsAppPreviews {
             return Ok(None);
         }
 
-        let buf = capture_window(hwnd).map_err(|_| "Failed to capture window")?;
+        // windows can vanish or be in a transient state between the check above and the capture;
+        // a failed capture just means "no preview this time", not an app error.
+        let Ok(buf) = capture_window(hwnd) else {
+            log::debug!("Failed to capture window preview, skipping");
+            return Ok(None);
+        };
         let raw = RgbaImage::from_raw(buf.width, buf.height, buf.pixels)
             .ok_or("Failed to create image")?;
 

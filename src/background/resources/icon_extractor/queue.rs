@@ -1,6 +1,7 @@
 use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +11,10 @@ use crate::{
     error::{Result, ResultLogExt},
     event_manager,
     system_modules::start::{StartMenuEvent, StartMenuManager},
-    utils::{constants::SEELEN_COMMON, lock_free::SyncVec},
+    utils::{
+        constants::SEELEN_COMMON,
+        lock_free::{SyncVec, TracedMutex},
+    },
 };
 
 use super::imp;
@@ -37,6 +41,10 @@ fn real_path_for_ext(path: &Path) -> std::borrow::Cow<'_, std::path::Path> {
 pub struct IconExtractor {
     failures: SyncVec<IconExtractorRequest>,
     save_failures: Debounce<()>,
+    /// Last time the PropertyStore UMID failures were re-queued after a start menu refresh.
+    /// Start menu refreshes arrive in bursts (file watcher events); always retrying every failure
+    /// on each one re-runs dozens of expensive shell lookups that are known to fail.
+    last_revalidation: TracedMutex<Option<Instant>>,
 }
 
 /// Represents a request to extract an icon.
@@ -77,6 +85,7 @@ impl IconExtractor {
                 },
                 std::time::Duration::from_secs(2),
             ),
+            last_revalidation: TracedMutex::new(None),
         };
 
         extractor.init().log_error();
@@ -187,6 +196,8 @@ impl IconExtractor {
     /// start menu has been refreshed. The entries are removed from the failures list
     /// first so `is_failed` does not skip them immediately.
     fn revalidate_property_store_failures(&self) {
+        const REVALIDATION_COOLDOWN: Duration = Duration::from_secs(10 * 60);
+
         let to_retry: Vec<IconExtractorRequest> = self
             .failures
             .to_vec()
@@ -196,6 +207,15 @@ impl IconExtractor {
 
         if to_retry.is_empty() {
             return;
+        }
+
+        {
+            let now = Instant::now();
+            let mut last = self.last_revalidation.lock();
+            if last.is_some_and(|last| now.duration_since(last) < REVALIDATION_COOLDOWN) {
+                return;
+            }
+            *last = Some(now);
         }
 
         log::debug!(

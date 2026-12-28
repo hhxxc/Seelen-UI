@@ -23,6 +23,36 @@ use crate::virtual_desktops::domain::VirtualDesktopEvent;
 static COLLECTION_INDICES: LazyLock<Arc<RwLock<HashMap<Uuid, usize>>>> =
     LazyLock::new(|| Arc::new(RwLock::new(HashMap::new())));
 
+/// Saved so the wallpaper shown before a restart is not replaced by the collection's first one
+/// (the indices used to live only in memory).
+const ROTATION_FILE: &str = "wallpaper_rotation.json";
+
+fn rotation_file_path() -> std::path::PathBuf {
+    crate::utils::constants::SEELEN_COMMON
+        .app_data_dir()
+        .join(ROTATION_FILE)
+}
+
+fn load_persisted_indices() -> HashMap<Uuid, usize> {
+    let Ok(buf) = std::fs::read(rotation_file_path()) else {
+        return HashMap::new();
+    };
+    match serde_json::from_slice(&buf) {
+        Ok(indices) => indices,
+        Err(err) => {
+            log::warn!("Failed to read the saved wallpaper rotation indices: {err}");
+            HashMap::new()
+        }
+    }
+}
+
+fn persist_indices(indices: &HashMap<Uuid, usize>) {
+    let Ok(buf) = serde_json::to_vec(indices) else {
+        return;
+    };
+    crate::utils::atomic_write_file(&rotation_file_path(), &buf).log_error();
+}
+
 static MANUAL_CHANGE_SENDER: OnceLock<mpsc::UnboundedSender<ChangeDirection>> = OnceLock::new();
 
 /// Notifies the rotation loop that settings changed, so a new interval is applied
@@ -39,6 +69,9 @@ pub struct WorkspaceWallpapersManager;
 impl WorkspaceWallpapersManager {
     pub fn init(manager: &super::VdManager) {
         log::trace!("Initializing Workspaces Wallpaper Manager");
+
+        // restore the last displayed wallpaper before resolving the initial wallpapers
+        *COLLECTION_INDICES.write() = load_persisted_indices();
 
         // Set initial wallpapers for all workspaces
         Self::update_workspace_wallpapers_internal(manager);
@@ -172,6 +205,10 @@ impl WorkspaceWallpapersManager {
         };
 
         indices.insert(*collection_id, new_index);
+        // Persist outside the lock: the wallpaper of the next startup is the one shown now.
+        let snapshot = indices.clone();
+        drop(indices);
+        persist_indices(&snapshot);
     }
 
     /// Update wallpapers for all workspaces

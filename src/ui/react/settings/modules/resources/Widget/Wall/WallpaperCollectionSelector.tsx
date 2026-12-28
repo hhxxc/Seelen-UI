@@ -16,11 +16,24 @@ interface Props {
   style?: CSSProperties;
   placeholder?: string;
   disabled?: boolean;
+  /**
+   * Whether individual wallpapers can be picked as a single-item collection. Disable it for the
+   * default collection: picking one there creates a hidden one-wallpaper collection and the
+   * rotation (next/prev) then stays on that single wallpaper forever.
+   */
+  allowWallpapers?: boolean;
 }
 
 const WALLPAPER_PREFIX = "wallpaper:";
 
-export function WallpaperCollectionSelector({ value, onChange, style, placeholder, disabled }: Props) {
+export function WallpaperCollectionSelector({
+  value,
+  onChange,
+  style,
+  placeholder,
+  disabled,
+  allowWallpapers = true,
+}: Props) {
   const { t, i18n } = useTranslation();
 
   const allCollections = getWallpaperCollections();
@@ -57,7 +70,7 @@ export function WallpaperCollectionSelector({ value, onChange, style, placeholde
     });
   }
 
-  if (allWallpapers.length > 0) {
+  if (allWallpapers.length > 0 && allowWallpapers) {
     options.push({
       label: t("wall.wallpapers"),
       options: allWallpapers.map((w) => {

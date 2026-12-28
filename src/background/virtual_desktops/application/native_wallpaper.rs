@@ -37,7 +37,10 @@ enum NativeWallpaperRequest {
 /// Recomputes the native wallpaper and sends it to the service if it changed.
 pub fn sync() {
     let request = if is_wall_enabled_on_primary() {
-        NativeWallpaperRequest::Set(primary_static_wallpaper())
+        match primary_static_wallpaper() {
+            PrimaryWallpaper::Pending => return,
+            PrimaryWallpaper::Ready(path) => NativeWallpaperRequest::Set(path),
+        }
     } else {
         NativeWallpaperRequest::Restore
     };
@@ -67,19 +70,39 @@ fn is_wall_enabled_on_primary() -> bool {
     }
 }
 
-/// Static image of the wallpaper shown on the primary monitor, `None` if there is none.
-fn primary_static_wallpaper() -> Option<PathBuf> {
-    let monitor_id = Monitor::primary().stable_id().ok()?;
-    let wallpaper_id = VdManager::instance()
-        .monitors
-        .get(&monitor_id, |monitor| {
-            monitor.active_workspace().wallpaper.clone()
-        })??;
-    let wallpaper = RESOURCES.wallpapers.get_sync(&wallpaper_id)?;
-    static_image_of(&wallpaper)
-        .inspect_err(|err| log::error!("Failed to resolve the native wallpaper: {err:?}"))
-        .ok()
-        .flatten()
+enum PrimaryWallpaper {
+    /// The state needed to resolve the wallpaper is not loaded yet; wait for the next sync
+    /// instead of momentarily setting the black placeholder.
+    Pending,
+    /// Resolved: `None` means the workspace genuinely has no static image (black).
+    Ready(Option<PathBuf>),
+}
+
+/// Static image of the wallpaper shown on the primary monitor, if the state is ready.
+fn primary_static_wallpaper() -> PrimaryWallpaper {
+    let Ok(monitor_id) = Monitor::primary().stable_id() else {
+        return PrimaryWallpaper::Pending;
+    };
+    let Some(active_wallpaper) = VdManager::instance().monitors.get(&monitor_id, |monitor| {
+        monitor.active_workspace().wallpaper.clone()
+    }) else {
+        // the virtual desktops monitor list is still loading
+        return PrimaryWallpaper::Pending;
+    };
+    let Some(wallpaper_id) = active_wallpaper else {
+        return PrimaryWallpaper::Ready(None);
+    };
+    let Some(wallpaper) = RESOURCES.wallpapers.get_sync(&wallpaper_id) else {
+        // resources are still loading
+        return PrimaryWallpaper::Pending;
+    };
+    match static_image_of(&wallpaper) {
+        Ok(image) => PrimaryWallpaper::Ready(image),
+        Err(err) => {
+            log::error!("Failed to resolve the native wallpaper: {err:?}");
+            PrimaryWallpaper::Pending
+        }
+    }
 }
 
 /// The image itself for image wallpapers, the thumbnail for the others (videos, layered, etc.)

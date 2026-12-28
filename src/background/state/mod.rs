@@ -125,7 +125,7 @@ impl crate::tauri_handlers::Handlers {
                         crate::get_tokio_handle().spawn(async move {
                             match Wallpaper::create_from_file(&path, &folder_to_store, true).await {
                                 Ok(wallpaper) => {
-                                    crate::resources::thumbnails::ensure_thumbnail_logged(
+                                    crate::resources::thumbnails::ensure_generated_assets(
                                         wallpaper,
                                     )
                                     .await;
